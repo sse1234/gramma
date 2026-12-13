@@ -76,6 +76,53 @@ fn testament() -> Testament {
     }
 }
 
+/// The same module in zCom4 form: verse slots carry a four-byte size, so
+/// an entry may pass 64 KiB. One entry here is larger than a zCom slot
+/// could describe.
+fn wide_testament(long: &str) -> Testament {
+    let block: String = [FRAG_BOOK, FRAG_CHAPTER, FRAG_A, long].concat();
+    let mut z = ZlibEncoder::new(Vec::new(), Compression::default());
+    z.write_all(block.as_bytes()).unwrap();
+    let compressed = z.finish().unwrap();
+
+    let mut bzs = Vec::new();
+    bzs.extend_from_slice(&0u32.to_le_bytes());
+    bzs.extend_from_slice(&(compressed.len() as u32).to_le_bytes());
+    bzs.extend_from_slice(&(block.len() as u32).to_le_bytes());
+
+    let offset = |frag: &str| block.find(frag).unwrap() as u32;
+    let mut bzv = Vec::new();
+    let mut slot = |block_no: u32, off: u32, size: u32| {
+        bzv.extend_from_slice(&block_no.to_le_bytes());
+        bzv.extend_from_slice(&off.to_le_bytes());
+        bzv.extend_from_slice(&size.to_le_bytes());
+    };
+    slot(0, 0, 0);
+    slot(0, offset(FRAG_A), FRAG_A.len() as u32);
+    slot(0, offset(long), long.len() as u32);
+
+    Testament {
+        bzs,
+        bzv,
+        bzz: compressed,
+    }
+}
+
+#[test]
+fn parses_a_zcom4_module_with_an_entry_past_64k() {
+    let body = "Wort ".repeat(20_000); // 100 000 bytes
+    let long = format!(
+        r#"<div annotateRef="Gen.1.3" annotateType="commentary" sID="w1" type="section"/><div sID="w2" type="x-p"/>{body}<div eID="w2" type="x-p"/>"#
+    );
+    assert!(long.len() > u16::MAX as usize);
+    let conf = CONF.replace("ModDrv=zCom", "ModDrv=zCom4");
+    let module = parse_zcom(&conf, &[wide_testament(&long)]).unwrap();
+    assert_eq!(module.entries.len(), 2);
+    let entry = &module.entries[1];
+    assert_eq!((entry.chapter, entry.verse_start), (1, 3));
+    assert_eq!(entry.text.trim().len(), body.trim().len());
+}
+
 #[test]
 fn parses_a_synthetic_zcom_module() {
     let doc = parse_zcom(CONF, &[testament()]).unwrap();
