@@ -6,6 +6,14 @@ are the app's `pubspec.yaml` version, tags are `v<version>`.
 
 ## [Unreleased]
 
+### Added
+- Commentaries in SWORD's zCom4 form import: the same package as zCom
+  with entries that may pass 64 KiB (ADR 0017).
+
+### Changed
+- A commentary entry that starts at verse 0, SWORD's place for an
+  introduction, shows without a verse number.
+
 ## [1.1.8] - 2026-11-14
 
 ### Added

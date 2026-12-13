@@ -57,7 +57,8 @@ and ranges never cross a chapter.
   opt-in via `GRAMMA_SWORD_ZIP`, against real packages; module content
   is never committed to the repo (Kingcomments are free for
   non-commercial distribution but stay user-imported).
-- Only zCom/ZIP/OSIS/UTF-8 modules are accepted; anything else fails
+- Only zCom or zCom4 (four-byte entry sizes), ZIP/OSIS/UTF-8 modules
+  are accepted; anything else fails
   with a clear "unsupported" error rather than a wrong import. Bible
   texts keep coming from OSIS only.
 - KJV-versification commentaries align verse-exactly with our canon; a
