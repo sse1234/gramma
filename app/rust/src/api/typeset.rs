@@ -260,6 +260,10 @@ pub fn layout_comments(
             } else {
                 format!("{}-{}", c.verse_start, c.verse_end)
             };
+            // Verse 0 is SWORD's place for an introduction: it has no
+            // verse number to show, its heading says what it is.
+            let label = (c.verse_start > 0).then_some(label);
+            let label = label.as_deref();
             let setting = ProseSetting {
                 justify: true,
                 line_width: measure_units,
@@ -286,7 +290,7 @@ pub fn layout_comments(
                         }
                     }
                     let lines = gramma_core::typeset::blocks::layout_blocks(
-                        Some(&label),
+                        label,
                         &blocks,
                         &content.notes,
                         &image_sizes,
@@ -301,7 +305,7 @@ pub fn layout_comments(
                     let spans: Vec<(u32, u32)> = c.refs.iter().map(|r| (r.start, r.end)).collect();
                     let paragraphs = prose_paragraphs(&c.text, &spans);
                     let lines = layout_prose(
-                        Some(&label),
+                        label,
                         c.heading.as_deref(),
                         &paragraphs,
                         c.verse_start,
@@ -313,8 +317,16 @@ pub fn layout_comments(
                 }
             };
             let plain_text = match &c.heading {
-                Some(h) => format!("{label} {h}. {}", c.text.replace("\n\n", " ")),
-                None => format!("{label} {}", c.text.replace("\n\n", " ")),
+                Some(h) => format!(
+                    "{} {h}. {}",
+                    label.unwrap_or_default(),
+                    c.text.replace("\n\n", " ")
+                ),
+                None => format!(
+                    "{} {}",
+                    label.unwrap_or_default(),
+                    c.text.replace("\n\n", " ")
+                ),
             };
             CommentLayoutView {
                 verse_start: c.verse_start,

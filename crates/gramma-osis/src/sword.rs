@@ -12,6 +12,9 @@
 //! `annotateRef`. Fragments without one (book/chapter milestones, importer
 //! notes) are structural and skipped, as are non-canonical books (ADR
 //! 0010).
+//!
+//! zCom4 is the same container with a four-byte entry size in `*.bzv`
+//! (12-byte slots), for entries past 64 KiB such as a long introduction.
 
 use std::collections::HashMap;
 use std::io::Read;
@@ -232,7 +235,18 @@ pub fn read_sword_zip(path: &Path) -> Result<SwordModule, SwordError> {
         )?));
     }
     let is_text = conf.mod_drv.eq_ignore_ascii_case("zText");
-    ensure(&conf, if is_text { "zText" } else { "zCom" }, "OSIS")?;
+    let is_wide = conf.mod_drv.eq_ignore_ascii_case("zCom4");
+    ensure(
+        &conf,
+        if is_text {
+            "zText"
+        } else if is_wide {
+            "zCom4"
+        } else {
+            "zCom"
+        },
+        "OSIS",
+    )?;
     let mut testaments = Vec::new();
     for t in ["ot", "nt"] {
         let base = format!("{}/{t}", conf.data_path);
@@ -264,14 +278,22 @@ pub fn read_zcom_zip(path: &Path) -> Result<SwordCommentary, SwordError> {
 /// Parse a zCom commentary from its configuration and data files.
 pub fn parse_zcom(conf: &str, testaments: &[Testament]) -> Result<SwordCommentary, SwordError> {
     let conf = parse_conf(conf)?;
-    ensure(&conf, "zCom", "OSIS")?;
+    let drv = if conf.mod_drv.eq_ignore_ascii_case("zCom4") {
+        "zCom4"
+    } else {
+        "zCom"
+    };
+    ensure(&conf, drv, "OSIS")?;
     parse_zcom_parsed(conf, testaments)
 }
 
 fn parse_zcom_parsed(conf: Conf, testaments: &[Testament]) -> Result<SwordCommentary, SwordError> {
+    // zCom4 differs from zCom only in the width of an entry's size:
+    // four bytes instead of two, for entries past 64 KiB.
+    let wide = conf.mod_drv.eq_ignore_ascii_case("zCom4");
     let mut entries = Vec::new();
     for t in testaments {
-        walk_testament(t, &mut entries)?;
+        walk_testament(t, wide, &mut entries)?;
     }
     if entries.is_empty() {
         return Err(SwordError::Empty);
@@ -284,7 +306,11 @@ fn parse_zcom_parsed(conf: Conf, testaments: &[Testament]) -> Result<SwordCommen
     })
 }
 
-fn walk_testament(t: &Testament, entries: &mut Vec<CommentaryEntry>) -> Result<(), SwordError> {
+fn walk_testament(
+    t: &Testament,
+    wide: bool,
+    entries: &mut Vec<CommentaryEntry>,
+) -> Result<(), SwordError> {
     let blocks: Vec<(u32, u32)> = t
         .bzs
         .as_chunks::<12>()
@@ -298,11 +324,15 @@ fn walk_testament(t: &Testament, entries: &mut Vec<CommentaryEntry>) -> Result<(
         })
         .collect();
     let mut cache: HashMap<u32, Vec<u8>> = HashMap::new();
-    let mut seen: std::collections::HashSet<(u32, u32, u16)> = Default::default();
-    for slot in t.bzv.as_chunks::<10>().0 {
+    let mut seen: std::collections::HashSet<(u32, u32, u32)> = Default::default();
+    for slot in t.bzv.chunks_exact(if wide { 12 } else { 10 }) {
         let block = u32::from_le_bytes(slot[0..4].try_into().unwrap());
         let offset = u32::from_le_bytes(slot[4..8].try_into().unwrap());
-        let size = u16::from_le_bytes(slot[8..10].try_into().unwrap());
+        let size = if wide {
+            u32::from_le_bytes(slot[8..12].try_into().unwrap())
+        } else {
+            u16::from_le_bytes(slot[8..10].try_into().unwrap()) as u32
+        };
         if size == 0 || !seen.insert((block, offset, size)) {
             continue;
         }
