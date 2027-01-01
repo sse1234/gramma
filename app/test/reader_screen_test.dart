@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:gramma/footnotes_pane.dart';
 import 'package:gramma/annotations.dart';
+import 'package:gramma/book_pane.dart';
 import 'package:gramma/chapter_heading.dart';
 import 'package:gramma/reader_pane.dart';
 import 'package:gramma/reader_screen.dart';
@@ -33,6 +34,7 @@ import 'package:gramma/src/rust/api/library.dart';
 import 'package:gramma/src/rust/api/typeset.dart';
 import 'package:gramma/src/rust/api/user.dart';
 import 'package:gramma/src/rust/frb_generated.dart';
+import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 
 /// Host tests load the bridge library from the Cargo workspace target dir;
 /// build it first with `cargo build -p rust_lib_gramma`.
@@ -936,13 +938,131 @@ void main() {
     semantics.dispose();
   });
 
+  // The fixtures' books, devotions and dictionary entries are a
+  // sentence each: very large type makes them long enough to scroll and
+  // to break differently at another width.
+  const proseSize = 40.0 * 1.6;
+
+  /// The typeset text standing at [view]'s top, how far into it the
+  /// view is scrolled as a fraction of its height, and that height.
+  (String, double, double) proseAtTop(WidgetTester tester, Finder view) {
+    final top = tester.getRect(view).top;
+    final all = find.descendant(of: view, matching: find.byType(TypesetProse));
+    for (final element in all.evaluate()) {
+      final box = element.renderObject! as RenderBox;
+      final rect = box.localToGlobal(Offset.zero) & box.size;
+      if (rect.top <= top && rect.bottom > top) {
+        final prose = element.widget as TypesetProse;
+        return (
+          prose.layout.plainText,
+          (top - rect.top) / rect.height,
+          rect.height,
+        );
+      }
+    }
+    fail('no text at the top of the view');
+  }
+
+  /// Whether all of [view]'s text is set at the view's width in type of
+  /// [typeSize].
+  bool proseSetFor(WidgetTester tester, Finder view, double typeSize) {
+    final prose = find
+        .descendant(of: view, matching: find.byType(TypesetProse))
+        .evaluate();
+    if (prose.isEmpty) return false;
+    final width = tester.getSize(view).width;
+    return prose.every((element) {
+      final layout = (element.widget as TypesetProse).layout;
+      final set = layout.measureUnits / layout.unitsPerEm * typeSize;
+      return (set - width).abs() < 2;
+    });
+  }
+
+  /// Scrolls [view] into its text, narrows the window, and expects the
+  /// text to stay on screen meanwhile and the view to stand at the same
+  /// place once the text is set at the new measure.
+  Future<void> expectPlaceKeptOnResize(
+    WidgetTester tester,
+    Finder view, {
+    double scrolled = 110,
+    Size narrowed = const Size(640, 500),
+    double typeSize = proseSize,
+  }) async {
+    // Not to the end: a view there can only stay at the end.
+    await tester.drag(view, Offset(0, -scrolled));
+    await tester.pumpAndSettle();
+    final before = proseAtTop(tester, view);
+    expect(before.$2, greaterThan(0.05), reason: 'scrolled into the text');
+    final widthBefore = tester.getSize(view).width;
+
+    tester.view.physicalSize = narrowed;
+    await tester.pump();
+    expect(
+      find.descendant(of: view, matching: find.byType(TypesetProse)),
+      findsWidgets,
+      reason: 'the text stays on screen while it is set anew',
+    );
+    await _settle(
+      tester,
+      () =>
+          tester.getSize(view).width < widthBefore &&
+          proseSetFor(tester, view, typeSize),
+    );
+    await tester.pumpAndSettle();
+
+    final after = proseAtTop(tester, view);
+    expect(after.$1, before.$1, reason: 'the same text stands at the top');
+    expect(
+      after.$3,
+      isNot(before.$3),
+      reason: 'the text broke into other lines: a pixel offset would not do',
+    );
+    expect(
+      after.$2,
+      moreOrLessEquals(before.$2, epsilon: 0.01),
+      reason: 'at the same place in it',
+    );
+  }
+
+  /// A desk in very large type with one more view opened by [addKey]
+  /// below the text.
+  Future<void> pumpLargeTypeDesk(
+    WidgetTester tester,
+    String addKey, {
+    double width = 1000,
+  }) async {
+    _freshUserStore();
+    tester.view.physicalSize = Size(width, 500);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final settings = SettingsController(prefs)
+      ..setGlyphSize(40)
+      ..setCommentaryScale(1.6);
+    addTearDown(() async {
+      await prefs.remove('glyphSize');
+      await prefs.remove('commentaryScale');
+    });
+    await tester.pumpWidget(GrammaApp(settings: settings));
+    await _settleLayouts(tester);
+    await tester.tap(find.byKey(const Key('add-view')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(Key(addKey)));
+    await tester.pumpAndSettle();
+  }
+
   testWidgets('resizing a commentary view keeps its place', (tester) async {
     _freshUserStore();
     tester.view.physicalSize = const Size(1000, 300);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(GrammaApp(settings: SettingsController(prefs)));
+    final settings = SettingsController(prefs);
+    addTearDown(() async {
+      await prefs.remove('glyphSize');
+      await prefs.remove('commentaryScale');
+    });
+    await tester.pumpWidget(GrammaApp(settings: settings));
     await _settleLayouts(tester);
 
     await tester.tap(find.byKey(const Key('add-view')));
@@ -954,68 +1074,57 @@ void main() {
       tester,
       () => _found(find.byKey(const Key('comment-Gen.1.1'))),
     );
-
+    // Very large type, so that the fixture's short paragraphs break
+    // differently at another width.
     final list = find.byKey(const Key('commentary-list'));
-    ScrollPosition position() => tester
-        .state<ScrollableState>(
-          find.descendant(of: list, matching: find.byType(Scrollable)),
-        )
-        .position;
-    // Into the second half of the text: past the first entry's start.
-    position().jumpTo(position().maxScrollExtent * 0.7);
-    await tester.pumpAndSettle();
-
-    // The entry standing at the view's top, and how far into it.
-    (Key, double) place() {
-      final top = tester.getRect(list).top;
-      for (final element in find.byType(TypesetProse).evaluate()) {
-        final rect = tester.getRect(find.byWidget(element.widget));
-        if (rect.top <= top && rect.bottom > top) {
-          Key? key;
-          element.visitAncestorElements((ancestor) {
-            final k = ancestor.widget.key;
-            if (k is ValueKey<String> && k.value.startsWith('comment-')) {
-              key = k;
-              return false;
-            }
-            return true;
-          });
-          return (key!, (top - rect.top) / rect.height);
-        }
-      }
-      fail('no entry at the top of the commentary');
-    }
-
-    final before = place();
-    final widthBefore = tester.getSize(list).width;
-    expect(before.$2, greaterThan(0.05), reason: 'scrolled into an entry');
-
-    // The window narrows: the commentary's measure changes and its text
-    // is set anew.
-    tester.view.physicalSize = const Size(860, 300);
+    settings
+      ..setGlyphSize(40)
+      ..setCommentaryScale(1.6);
     await tester.pump();
-    expect(
-      list,
-      findsOneWidget,
-      reason: 'the text stays on screen while it is set anew',
-    );
-    await _settle(tester, () {
-      if (!_found(list)) return false;
-      final prose = find.byType(TypesetProse).evaluate();
-      if (prose.isEmpty) return false;
-      final layout = (prose.first.widget as TypesetProse).layout;
-      final width = tester.getSize(list).width;
-      return width < widthBefore &&
-          (layout.measureUnits / layout.unitsPerEm * 16 - width).abs() < 2;
-    });
+    await _settle(tester, () => proseSetFor(tester, list, proseSize));
     await tester.pumpAndSettle();
+    await expectPlaceKeptOnResize(tester, list, narrowed: const Size(640, 300));
+  });
 
-    final after = place();
-    expect(after.$1, before.$1, reason: 'the same entry stands at the top');
-    expect(
-      after.$2,
-      moreOrLessEquals(before.$2, epsilon: 0.05),
-      reason: 'at the same place in it',
+  testWidgets('resizing a book view keeps its place', (tester) async {
+    // Scrolled past the first section: the place is in the second, and
+    // both break into more lines when the window narrows — the list
+    // counts its pixels from the first.
+    await pumpLargeTypeDesk(tester, 'add-book', width: 1300);
+    await _settle(
+      tester,
+      () => _found(find.byKey(const Key('book-section-1'))),
+    );
+    await tester.pumpAndSettle();
+    final first = tester.getSize(find.byKey(const Key('book-section-1')));
+    await expectPlaceKeptOnResize(
+      tester,
+      find.descendant(
+        of: find.byType(BookPane),
+        matching: find.byType(ScrollablePositionedList),
+      ),
+      scrolled: first.height + 90,
+    );
+  });
+
+  testWidgets('resizing a devotional view keeps its place', (tester) async {
+    await pumpLargeTypeDesk(tester, 'add-devotional');
+    await _settle(tester, () => _found(find.byKey(const Key('devo-list'))));
+    await tester.pumpAndSettle();
+    await expectPlaceKeptOnResize(tester, find.byKey(const Key('devo-list')));
+  });
+
+  testWidgets('resizing a dictionary entry keeps its place', (tester) async {
+    await pumpLargeTypeDesk(tester, 'add-dictionary');
+    await tester.enterText(find.byKey(const Key('dict-search')), 'Liebe');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('dict-hit-2')));
+    await _settle(tester, () => _found(find.byKey(const Key('dict-entry-2'))));
+    await tester.pumpAndSettle();
+    await expectPlaceKeptOnResize(
+      tester,
+      find.byKey(const Key('dict-entry-2')),
     );
   });
 

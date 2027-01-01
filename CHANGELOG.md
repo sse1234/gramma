@@ -22,9 +22,9 @@ are the app's `pubspec.yaml` version, tags are `v<version>`.
 - The bar of a selection no longer lies over the selected words: a
   selection on the last lines of a view moves the bar to the top
   (ADR 0023, amended).
-- A commentary view being resized keeps its place instead of
-  returning to its beginning, and keeps its text on screen while it is
-  set anew (ADR 0018, amended).
+- A commentary, book, devotional or dictionary view being resized
+  keeps its place instead of returning to its beginning, and keeps its
+  text on screen while it is set anew (ADR 0018, amended).
 
 ## [1.1.8] - 2026-11-14
 

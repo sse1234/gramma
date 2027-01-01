@@ -66,32 +66,40 @@ doctrine to protect for secondary literature.
 - The footnotes pane and previews stay plain text: they are short
   glance material, and their scales already serve them well.
 
-## Amendment (2027-01-01): a commentary keeps its place while it is set anew
+## Amendment (2027-01-01): a view of prose keeps its place while it is set anew
 
-The commentary's measure is free, so dragging the divider beside it
-sets its text anew with every pixel. The view dropped its layouts at
-each new width and showed nothing until the next arrived; the list went
-with them and came back at its beginning, whatever had been read.
+The measure of the prose views is free, so dragging the divider beside
+one sets its text anew with every pixel. Each view dropped its layouts
+at a new width and showed nothing until the next arrived; its list went
+with them and came back at the beginning, whatever had been read. That
+held for the commentary, the book, the devotional and the dictionary
+entry alike.
 
-Two things changed:
+Two things changed, in code the four views share
+(`app/lib/prose_reflow.dart`):
 
 - The layouts last shown stay on screen until the new ones arrive —
   the same text at a measure a few pixels off — so the view neither
   blinks nor loses its list. A result that arrives for a width the view
   has left again replaces what is shown all the same: it is nearer to
-  the current width. Another commentary's layouts are never kept.
+  the current width. Another module's layouts are never kept.
 - The view's place is an entry and a fraction of its height, not a
   pixel offset: the entry standing at the view's top and how far into
   it the view is scrolled. When the same entries arrive at other
   heights, the list is moved to that place while it is laid out, so no
   frame shows another one. Every item therefore has a height known from
   its layout — lines times leading, and a fixed height for a chapter's
-  heading.
+  heading in the commentary.
+
+The book is a list of sections built as they scroll into view, opened
+at any of them, and it counts its pixels from the section it was last
+opened at or jumped to. Its place is kept by the same rule with the
+arithmetic its list needs: the heights of the sections between that
+one and the one at the top. A section not yet set counts with the room
+held for it.
 
 The place is a fraction, not a character: after a reflow the line at
 the top is the one the same share of the entry's lines down, which for
-long entries can be a line off. When the linked text moves and the
+long entries can be a line off. A view standing at the end of its text
+stays at the end. When the linked text moves and a commentary's
 entries themselves change, the view follows as before.
-
-The book, devotional and dictionary views drop their layouts at a new
-width in the same way and are not changed by this amendment.

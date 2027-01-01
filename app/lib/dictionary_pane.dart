@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'l10n.dart';
 import 'passage_preview.dart';
 import 'pane_header.dart';
+import 'prose_reflow.dart';
 import 'run_hit.dart';
 import 'settings.dart';
 import 'src/rust/api/library.dart';
@@ -78,9 +79,15 @@ String? dictAnchorStrong(String? anchor) =>
 
 class _DictionaryPaneState extends State<DictionaryPane> {
   final TextEditingController _search = TextEditingController();
-  final Map<int, DictLayoutView> _layouts = {};
-  final Set<int> _pending = {};
-  String _signature = '';
+
+  /// The entries' layouts by their sort key, and the view's place in
+  /// the one shown while it is set anew (ADR 0018).
+  late final ReflowLayouts<int, DictLayoutView> _layouts = ReflowLayouts((
+    change,
+  ) {
+    if (mounted) setState(change);
+  });
+  final ProsePlace _place = ProsePlace();
 
   /// The pane's own lookup history (ADR 0020): every anchor it showed,
   /// navigated by the header arrows — entries, searches, concordances.
@@ -130,6 +137,7 @@ class _DictionaryPaneState extends State<DictionaryPane> {
   @override
   void dispose() {
     _search.dispose();
+    _place.dispose();
     super.dispose();
   }
 
@@ -158,19 +166,10 @@ class _DictionaryPaneState extends State<DictionaryPane> {
   }
 
   void _ensureLayout(String module, int sort, double ems) {
-    if (_layouts.containsKey(sort) || _pending.contains(sort)) return;
-    _pending.add(sort);
-    layoutDictEntry(moduleCode: module, sort: sort, measureEms: ems)
-        .then((layout) {
-          if (!mounted) return;
-          setState(() {
-            _pending.remove(sort);
-            if (layout != null) _layouts[sort] = layout;
-          });
-        })
-        .catchError((_) {
-          if (mounted) setState(() => _pending.remove(sort));
-        });
+    _layouts.ensure(
+      sort,
+      () => layoutDictEntry(moduleCode: module, sort: sort, measureEms: ems),
+    );
   }
 
   @override
@@ -408,18 +407,17 @@ class _DictionaryPaneState extends State<DictionaryPane> {
         // (ADR 0018): parity by construction, free measure.
         final fontSize = settings.glyphSize * settings.commentaryScale;
         if (width <= 0 || fontSize <= 0) return const SizedBox.shrink();
-        final signature =
-            '$module|${settings.fontFamily}|${fontSize.toStringAsFixed(1)}|'
-            '${width.toStringAsFixed(0)}';
-        if (signature != _signature) {
-          _signature = signature;
-          _layouts.clear();
-          _pending.clear();
-        }
+        _layouts.sign(
+          text: module,
+          setting:
+              '${settings.fontFamily}|${fontSize.toStringAsFixed(1)}|'
+              '${width.toStringAsFixed(0)}',
+        );
         _ensureLayout(module, sort, width / fontSize);
         final entry = _layouts[sort];
         if (entry == null) {
-          return _pending.contains(sort)
+          _place.none();
+          return _layouts.isPending(sort)
               ? const SizedBox.shrink()
               : _hint(
                   theme,
@@ -427,8 +425,17 @@ class _DictionaryPaneState extends State<DictionaryPane> {
                   key: const Key('dict-missing'),
                 );
         }
+        // The entry's height is known from its layout: the place in
+        // it is kept by arithmetic.
+        _place.keep([
+          (
+            id: '$module/${entry.sort}',
+            height: 16 + entry.lines.length * fontSize * settings.lineSpacing,
+          ),
+        ], constraints.maxHeight);
         return SingleChildScrollView(
           key: Key('dict-entry-${entry.sort}'),
+          controller: _place.scroll,
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           child: Padding(
             padding: const EdgeInsets.only(top: 4, bottom: 12),

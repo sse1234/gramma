@@ -4,6 +4,7 @@ import 'l10n.dart';
 import 'passage_preview.dart';
 import 'pane_header.dart';
 import 'pane_model.dart';
+import 'prose_reflow.dart';
 import 'run_hit.dart';
 import 'settings.dart';
 import 'src/rust/api/library.dart';
@@ -64,9 +65,20 @@ class DevotionalPane extends StatefulWidget {
 }
 
 class _DevotionalPaneState extends State<DevotionalPane> {
-  final Map<int, List<DictLayoutView>> _layouts = {};
-  final Set<int> _pending = {};
-  String _signature = '';
+  /// The day's entries per month*100+day, and the view's place among
+  /// them while they are set anew (ADR 0018).
+  late final ReflowLayouts<int, List<DictLayoutView>> _layouts = ReflowLayouts((
+    change,
+  ) {
+    if (mounted) setState(change);
+  });
+  final ProsePlace _place = ProsePlace();
+
+  @override
+  void dispose() {
+    _place.dispose();
+    super.dispose();
+  }
 
   (int, int) get _day {
     final anchored = devotionalAnchorDay(widget.anchor);
@@ -94,29 +106,16 @@ class _DevotionalPaneState extends State<DevotionalPane> {
   }
 
   void _ensureLayout(String module, int month, int day, double ems) {
-    final key = month * 100 + day;
-    if (_layouts.containsKey(key) || _pending.contains(key)) return;
-    _pending.add(key);
-    layoutDevotionalDay(
-          moduleCode: module,
-          month: month,
-          day: day,
-          measureEms: ems,
-        )
-        .then((layouts) {
-          if (!mounted) return;
-          setState(() {
-            _pending.remove(key);
-            _layouts[key] = layouts;
-          });
-        })
-        .catchError((_) {
-          if (!mounted) return;
-          setState(() {
-            _pending.remove(key);
-            _layouts[key] = const [];
-          });
-        });
+    _layouts.ensure(
+      month * 100 + day,
+      () => layoutDevotionalDay(
+        moduleCode: module,
+        month: month,
+        day: day,
+        measureEms: ems,
+      ),
+      orElse: const [],
+    );
   }
 
   @override
@@ -172,16 +171,17 @@ class _DevotionalPaneState extends State<DevotionalPane> {
         final width = constraints.maxWidth;
         final fontSize = settings.glyphSize * settings.commentaryScale;
         if (width <= 0 || fontSize <= 0) return const SizedBox.shrink();
-        final signature =
-            '$module|$locale|${settings.fontFamily}|'
-            '${fontSize.toStringAsFixed(1)}|${width.toStringAsFixed(0)}';
-        if (signature != _signature) {
-          _signature = signature;
-          _layouts.clear();
-          _pending.clear();
-        }
+        _layouts.sign(
+          text: '$module|$locale',
+          setting:
+              '${settings.fontFamily}|${fontSize.toStringAsFixed(1)}|'
+              '${width.toStringAsFixed(0)}',
+        );
         _ensureLayout(module, month, day, width / fontSize);
-        final entries = _layouts[month * 100 + day];
+        final dayKey = month * 100 + day;
+        final entries = _layouts[dayKey];
+        final lineHeight = fontSize * settings.lineSpacing;
+        if (entries == null || entries.isEmpty) _place.none();
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -227,28 +227,46 @@ class _DevotionalPaneState extends State<DevotionalPane> {
                         style: theme.textTheme.bodyMedium,
                       ),
                     )
-                  : ListView(
-                      key: const Key('devo-list'),
-                      children: [
-                        for (final entry in entries)
-                          Padding(
-                            key: Key('devo-entry-${entry.sort}'),
-                            padding: const EdgeInsets.only(top: 4, bottom: 12),
-                            child: TypesetProse(
-                              layout: ProseLayout.ofDict(entry),
-                              fontSize: fontSize,
-                              lineHeightEm: settings.lineSpacing,
-                              onLinkTap: _openPreview,
-                              onPlainTap: widget.onToggleMode,
-                              onWordLongPress: (run) {
-                                final word = lookupWord(run);
-                                if (word != null) {
-                                  widget.onWordLookup?.call(word);
-                                }
-                              },
+                  : LayoutBuilder(
+                      builder: (context, list) {
+                        // Each entry's height is known from its layout:
+                        // the place is kept by arithmetic on them.
+                        _place.keep([
+                          for (final entry in entries)
+                            (
+                              id: '$dayKey.${entry.sort}',
+                              height: 16 + entry.lines.length * lineHeight,
                             ),
-                          ),
-                      ],
+                        ], list.maxHeight);
+                        return ListView(
+                          key: const Key('devo-list'),
+                          controller: _place.scroll,
+                          padding: EdgeInsets.zero,
+                          children: [
+                            for (final entry in entries)
+                              Padding(
+                                key: Key('devo-entry-${entry.sort}'),
+                                padding: const EdgeInsets.only(
+                                  top: 4,
+                                  bottom: 12,
+                                ),
+                                child: TypesetProse(
+                                  layout: ProseLayout.ofDict(entry),
+                                  fontSize: fontSize,
+                                  lineHeightEm: settings.lineSpacing,
+                                  onLinkTap: _openPreview,
+                                  onPlainTap: widget.onToggleMode,
+                                  onWordLongPress: (run) {
+                                    final word = lookupWord(run);
+                                    if (word != null) {
+                                      widget.onWordLookup?.call(word);
+                                    }
+                                  },
+                                ),
+                              ),
+                          ],
+                        );
+                      },
                     ),
             ),
           ],

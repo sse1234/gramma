@@ -6,6 +6,7 @@ import 'module_images.dart';
 import 'passage_preview.dart';
 import 'pane_header.dart';
 import 'pane_model.dart';
+import 'prose_reflow.dart';
 import 'run_hit.dart';
 import 'settings.dart';
 import 'src/rust/api/library.dart';
@@ -63,9 +64,13 @@ int? bookAnchorOrdinal(String? anchor) =>
     : null;
 
 class _BookPaneState extends State<BookPane> {
-  final Map<int, BookLayoutView> _layouts = {};
-  final Set<int> _pending = {};
-  String _signature = '';
+  /// The sections' layouts by ordinal; those last shown stay on screen
+  /// while the text is set anew (ADR 0018).
+  late final ReflowLayouts<int, BookLayoutView> _layouts = ReflowLayouts((
+    change,
+  ) {
+    if (mounted) setState(change);
+  });
 
   /// Sections in reading order (the table of contents), cached per module.
   List<BookTocView> _toc = const [];
@@ -75,6 +80,85 @@ class _BookPaneState extends State<BookPane> {
 
   /// The ordinal the list shows first; emitted as the pane's anchor.
   int? _shownOrdinal;
+
+  /// The view's place while its text is set anew (ADR 0018): the
+  /// section at its top and how far into it the view stands, as a
+  /// fraction of the section's height. The list scrolls in pixels
+  /// counted from the top of the section it was last opened at or
+  /// jumped to — [_origin] — so the place is kept by arithmetic on the
+  /// heights of the sections between the two.
+  ScrollPosition? _position;
+  int? _origin;
+  int? _placeIndex;
+  double _placeFraction = 0;
+  double _fontSize = 0;
+  double _lineHeight = 0;
+  (int, double, double)? _keptFor;
+
+  /// A section's height in the list: its lines, or the room held for
+  /// one not yet set, and the padding around either.
+  double _heightOf(int index) {
+    final section = _layouts[_toc[index].ordinal];
+    return 16 +
+        (section == null ? _fontSize * 6 : section.lines.length * _lineHeight);
+  }
+
+  int get _originIndex => (_origin ?? 0).clamp(0, _toc.length - 1);
+
+  void _trackPlace() {
+    final position = _position;
+    if (position == null || !position.hasPixels || _toc.isEmpty) return;
+    var index = _originIndex;
+    var into = position.pixels;
+    while (into < 0 && index > 0) {
+      index--;
+      into += _heightOf(index);
+    }
+    while (index < _toc.length - 1 && into >= _heightOf(index)) {
+      into -= _heightOf(index);
+      index++;
+    }
+    _placeIndex = index;
+    _placeFraction = (into / _heightOf(index)).clamp(0.0, 1.0);
+  }
+
+  /// Moves the list to its place when the sections' heights may have
+  /// changed — layouts arrived, another size or leading. Called while
+  /// the view is being laid out, so no frame shows another place.
+  void _keepPlace() {
+    final heights = (_layouts.revision, _fontSize, _lineHeight);
+    if (heights == _keptFor) return;
+    _keptFor = heights;
+    final position = _position;
+    final index = _placeIndex;
+    if (position == null ||
+        !position.hasPixels ||
+        index == null ||
+        index >= _toc.length) {
+      return;
+    }
+    final origin = _originIndex;
+    var pixels = _placeFraction * _heightOf(index);
+    for (var i = origin; i < index; i++) {
+      pixels += _heightOf(i);
+    }
+    for (var i = index; i < origin; i++) {
+      pixels -= _heightOf(i);
+    }
+    if ((pixels - position.pixels).abs() > 0.5) {
+      position.correctPixels(pixels);
+    }
+  }
+
+  /// The list's own scroll position, reported from inside it
+  /// ([_InList]).
+  void _attach(ScrollPosition? position) {
+    if (identical(position, _position)) return;
+    _position?.removeListener(_trackPlace);
+    _position = position;
+    position?.addListener(_trackPlace);
+  }
+
   late final ModuleImages _images = ModuleImages()..addListener(_repaint);
 
   void _repaint() {
@@ -93,25 +177,21 @@ class _BookPaneState extends State<BookPane> {
   }
 
   void _ensureLayout(String module, int ordinal, double ems) {
-    if (_layouts.containsKey(ordinal) || _pending.contains(ordinal)) return;
-    _pending.add(ordinal);
-    layoutBookSection(moduleCode: module, ordinal: ordinal, measureEms: ems)
-        .then((layout) {
-          if (!mounted) return;
-          setState(() {
-            _pending.remove(ordinal);
-            if (layout != null) _layouts[ordinal] = layout;
-          });
-          if (layout != null) {
-            _images.ensure(
-              module,
-              layout.lines.map((line) => line.image).whereType<int>(),
-            );
-          }
-        })
-        .catchError((_) {
-          if (mounted) setState(() => _pending.remove(ordinal));
-        });
+    _layouts.ensure(
+      ordinal,
+      () => layoutBookSection(
+        moduleCode: module,
+        ordinal: ordinal,
+        measureEms: ems,
+      ),
+      whenSet: (layout) {
+        if (!mounted) return;
+        _images.ensure(
+          module,
+          layout.lines.map((line) => line.image).whereType<int>(),
+        );
+      },
+    );
   }
 
   Future<void> _openToc(String module) async {
@@ -174,6 +254,7 @@ class _BookPaneState extends State<BookPane> {
   @override
   void dispose() {
     _positions.itemPositions.removeListener(_onPositions);
+    _attach(null);
     _images.dispose();
     super.dispose();
   }
@@ -200,13 +281,19 @@ class _BookPaneState extends State<BookPane> {
     final index = _toc.indexWhere((t) => t.ordinal == ordinal);
     if (index < 0) return;
     _shownOrdinal = ordinal;
-    if (_scroll.isAttached) _scroll.jumpTo(index: index);
+    if (_scroll.isAttached) {
+      _scroll.jumpTo(index: index);
+      _origin = index;
+      _placeIndex = index;
+      _placeFraction = 0;
+    }
   }
 
   List<BookTocView> _tocFor(String module) {
     if (_tocModule != module) {
       _tocModule = module;
       _shownOrdinal = null;
+      _placeIndex = null;
       try {
         _toc = bookToc(moduleCode: module);
       } catch (_) {
@@ -267,16 +354,23 @@ class _BookPaneState extends State<BookPane> {
         final width = constraints.maxWidth;
         final fontSize = settings.glyphSize * settings.commentaryScale;
         if (width <= 0 || fontSize <= 0) return const SizedBox.shrink();
-        final signature =
-            '$module|${settings.fontFamily}|${fontSize.toStringAsFixed(1)}|'
-            '${width.toStringAsFixed(0)}';
-        if (signature != _signature) {
-          _signature = signature;
-          _layouts.clear();
-          _pending.clear();
-        }
+        _layouts.sign(
+          text: module,
+          setting:
+              '${settings.fontFamily}|${fontSize.toStringAsFixed(1)}|'
+              '${width.toStringAsFixed(0)}',
+        );
         final ems = width / fontSize;
         final index = toc.indexWhere((t) => t.ordinal == ordinal);
+        _fontSize = fontSize;
+        _lineHeight = fontSize * settings.lineSpacing;
+        if (toc.isEmpty) {
+          _origin = null;
+          _placeIndex = null;
+        } else {
+          _origin ??= index < 0 ? 0 : index;
+          _keepPlace();
+        }
         final name =
             _layouts[ordinal]?.name ?? (index >= 0 ? toc[index].name : '');
         // The book reads as one continuous column of sections (ADR
@@ -332,29 +426,32 @@ class _BookPaneState extends State<BookPane> {
                         return Padding(
                           key: Key('book-section-$ord'),
                           padding: const EdgeInsets.only(top: 4, bottom: 12),
-                          child: section == null
-                              ? SizedBox(height: fontSize * 6)
-                              : TypesetProse(
-                                  layout: ProseLayout(
-                                    lines: section.lines,
-                                    refs: section.refs,
-                                    unitsPerEm: section.unitsPerEm,
-                                    measureUnits: section.measureUnits,
-                                    numberScale: section.numberScale,
-                                    plainText: section.plainText,
-                                    images: _images.of(module),
+                          child: _InList(
+                            onPosition: _attach,
+                            child: section == null
+                                ? SizedBox(height: fontSize * 6)
+                                : TypesetProse(
+                                    layout: ProseLayout(
+                                      lines: section.lines,
+                                      refs: section.refs,
+                                      unitsPerEm: section.unitsPerEm,
+                                      measureUnits: section.measureUnits,
+                                      numberScale: section.numberScale,
+                                      plainText: section.plainText,
+                                      images: _images.of(module),
+                                    ),
+                                    fontSize: fontSize,
+                                    lineHeightEm: settings.lineSpacing,
+                                    onLinkTap: _openPreview,
+                                    onPlainTap: widget.onToggleMode,
+                                    onWordLongPress: (run) {
+                                      final word = lookupWord(run);
+                                      if (word != null) {
+                                        widget.onWordLookup?.call(word);
+                                      }
+                                    },
                                   ),
-                                  fontSize: fontSize,
-                                  lineHeightEm: settings.lineSpacing,
-                                  onLinkTap: _openPreview,
-                                  onPlainTap: widget.onToggleMode,
-                                  onWordLongPress: (run) {
-                                    final word = lookupWord(run);
-                                    if (word != null) {
-                                      widget.onWordLookup?.call(word);
-                                    }
-                                  },
-                                ),
+                          ),
                         );
                       },
                     ),
@@ -363,5 +460,20 @@ class _BookPaneState extends State<BookPane> {
         );
       },
     );
+  }
+}
+
+/// Reports the scroll position of the list it is built in: the list's
+/// item builder is handed a context from outside the list.
+class _InList extends StatelessWidget {
+  const _InList({required this.onPosition, required this.child});
+
+  final ValueChanged<ScrollPosition?> onPosition;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    onPosition(Scrollable.maybeOf(context)?.position);
+    return child;
   }
 }
