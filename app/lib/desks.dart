@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'src/rust/api/user.dart';
+
 /// One desk: a named layout object (ADR 0008, 0014).
 class DeskInfo {
   DeskInfo({required this.id, required this.name});
@@ -45,6 +47,17 @@ class DeskRegistry {
     }
   }
 
+  /// [name], or [name] with a number when a desk of that name is listed
+  /// already.
+  String freeName(String name) {
+    if (!desks.any((d) => d.name == name)) return name;
+    var n = 2;
+    while (desks.any((d) => d.name == '$name ($n)')) {
+      n++;
+    }
+    return '$name ($n)';
+  }
+
   /// A name for the next new desk that does not collide; [prefix] is the
   /// localized word for a desk.
   String nextName(String prefix) {
@@ -62,3 +75,14 @@ var _deskCounter = 0;
 String newDeskId() =>
     'd${DateTime.now().microsecondsSinceEpoch.toRadixString(16)}'
     '${(_deskCounter++).toRadixString(16)}';
+
+/// Deletes the desk [id]: its layout is emptied and [registry] is
+/// written without it. The empty layout is what tells a deleted desk
+/// from one another device's list merely never named (ADR 0014,
+/// amended) — and it takes the desk's views off every synced device,
+/// as the dialog says.
+void deleteDesk(DeskRegistry registry, String id) {
+  userSet(key: 'desk/$id', value: '');
+  registry.desks.removeWhere((d) => d.id == id);
+  userSet(key: 'desks', value: registry.encode());
+}

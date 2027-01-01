@@ -28,6 +28,7 @@ import 'package:gramma/pane_model.dart';
 import 'package:gramma/pens.dart';
 import 'package:gramma/search_tool.dart';
 import 'package:gramma/settings.dart';
+import 'package:gramma/sync_transport.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:gramma/src/rust/api/library.dart';
@@ -3100,6 +3101,10 @@ void main() {
     await tester.tap(find.byKey(const Key('desk-menu')));
     await tester.pumpAndSettle();
     expect(find.text('Study'), findsOneWidget);
+    final study = DeskRegistry.decode(userGet(key: 'desks')!)!.desks
+        .firstWhere((d) => d.name == 'Study')
+        .id;
+    expect(userGet(key: 'desk/$study'), isNotEmpty);
     await tester.tap(find.byKey(const Key('desk-delete')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('desk-delete-confirm')));
@@ -3108,6 +3113,12 @@ void main() {
     await tester.tap(find.byKey(const Key('desk-menu')));
     await tester.pumpAndSettle();
     expect(find.text('Study'), findsNothing);
+    // The deleted desk's layout is emptied and stays so: that marks it
+    // as deleted for the other devices (ADR 0014, amended).
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 1));
+    expect(userGet(key: 'desk/$study'), '');
   });
 
   testWidgets('the legacy single layout migrates into Desk 1', (tester) async {
@@ -3354,6 +3365,126 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pump(const Duration(seconds: 1));
     expect(userGet(key: key), contains('"module":"Fehlt"'));
+  });
+
+  // The desk list is one key, and the list written last wins as a whole
+  // (ADR 0014). A device that had run before it was connected brought a
+  // list of its own: whichever was the newer replaced the other, and
+  // the desks it did not name vanished from every device's menu.
+  group('desk lists of two devices', () {
+    late Directory folder;
+    late Directory stores;
+    setUp(() {
+      folder = Directory.systemTemp.createTempSync('gramma-syncdir');
+      stores = Directory.systemTemp.createTempSync('gramma-two');
+    });
+    void device(String name, {bool synced = true}) {
+      openUserStore(path: '${stores.path}/$name.db');
+      if (synced) configureSync(dir: folder.path);
+    }
+
+    void arrange(List<(String, String)> desks) {
+      for (final (id, _) in desks) {
+        userSet(key: 'desk/$id', value: '{"layout-of":"$id"}');
+      }
+      userSet(
+        key: 'desks',
+        value: DeskRegistry([
+          for (final (id, name) in desks) DeskInfo(id: id, name: name),
+        ]).encode(),
+      );
+    }
+
+    List<String> list() => [
+      for (final d in DeskRegistry.decode(userGet(key: 'desks')!)!.desks)
+        '${d.id}:${d.name}',
+    ];
+    Future<void> later() =>
+        Future<void>.delayed(const Duration(milliseconds: 20));
+
+    test(
+      'a device joining with the newer list keeps the others\' desks',
+      () async {
+        device('a');
+        arrange([('a1', 'Studium'), ('a2', 'Andacht')]);
+        await later();
+        device('b', synced: false);
+        arrange([('b1', 'Schreibtisch 1')]);
+        await later();
+        device('b');
+        syncNowKeepingDesks();
+        device('a');
+        syncNowKeepingDesks();
+        expect(list(), ['b1:Schreibtisch 1', 'a1:Studium', 'a2:Andacht']);
+        device('b');
+        syncNowKeepingDesks();
+        expect(list(), ['b1:Schreibtisch 1', 'a1:Studium', 'a2:Andacht']);
+        device('a');
+        expect(syncNowKeepingDesks(), isEmpty, reason: 'settled');
+      },
+    );
+
+    test('a device joining with the older list keeps its own desks', () async {
+      device('b', synced: false);
+      arrange([('b1', 'Unterwegs')]);
+      await later();
+      device('a');
+      arrange([('a1', 'Studium')]);
+      await later();
+      device('b');
+      syncNowKeepingDesks();
+      expect(list(), ['a1:Studium', 'b1:Unterwegs']);
+      device('a');
+      syncNowKeepingDesks();
+      expect(list(), ['a1:Studium', 'b1:Unterwegs']);
+    });
+
+    test('desks of the same name are told apart', () async {
+      device('b', synced: false);
+      arrange([('b1', 'Schreibtisch 1')]);
+      await later();
+      device('a');
+      arrange([('a1', 'Schreibtisch 1'), ('a2', 'Schreibtisch 1 (2)')]);
+      await later();
+      device('b');
+      syncNowKeepingDesks();
+      expect(list(), [
+        'a1:Schreibtisch 1',
+        'a2:Schreibtisch 1 (2)',
+        'b1:Schreibtisch 1 (3)',
+      ]);
+    });
+
+    test('a deleted desk stays deleted', () async {
+      device('a');
+      arrange([('x', 'Studium'), ('y', 'Andacht')]);
+      device('b');
+      syncNowKeepingDesks();
+      expect(list(), ['x:Studium', 'y:Andacht']);
+      await later();
+      device('a');
+      deleteDesk(DeskRegistry.decode(userGet(key: 'desks')!)!, 'y');
+      expect(list(), ['x:Studium']);
+      device('b');
+      syncNowKeepingDesks();
+      expect(list(), ['x:Studium']);
+      device('a');
+      syncNowKeepingDesks();
+      expect(list(), ['x:Studium']);
+    });
+
+    test('a renamed and reordered list is taken as it is', () async {
+      device('a');
+      arrange([('x', 'Studium'), ('y', 'Andacht')]);
+      device('b');
+      syncNowKeepingDesks();
+      await later();
+      device('a');
+      arrange([('y', 'Abend'), ('x', 'Studium')]);
+      device('b');
+      expect(syncNowKeepingDesks(), contains('desks'));
+      expect(list(), ['y:Abend', 'x:Studium']);
+    });
   });
 
   _documentImportTests();

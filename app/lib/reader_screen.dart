@@ -83,10 +83,12 @@ class _ReaderScreenState extends State<ReaderScreen>
     _modules = modules();
     _plans = ReadingPlan.fromLibrary();
     try {
-      syncNow();
+      syncNowKeepingDesks();
     } catch (_) {
       // An unreachable sync folder never blocks startup.
     }
+    // The desk is read from the store next, with all that arrived.
+    takeSyncChanges();
     _loadDesks();
     _initialized = true;
     // A second, asynchronous pull covers transports with download latency
@@ -250,7 +252,10 @@ class _ReaderScreenState extends State<ReaderScreen>
       _layout.allPanes.any((p) => p.follow == pane.id);
 
   Future<void> _syncPull() async {
-    final changed = await pullSync();
+    await pullSync();
+    // With what a pull from the settings brought, which the desk did
+    // not see.
+    final changed = takeSyncChanges();
     if (changed.isEmpty || !mounted) return;
     Annotations.invalidate();
     Pens.invalidate();
@@ -260,7 +265,10 @@ class _ReaderScreenState extends State<ReaderScreen>
         if (registry != null) {
           _registry = registry;
           if (registry.byId(_deskId) == null) {
-            // The shown desk was deleted on another device.
+            // The shown desk was deleted on another device; nothing
+            // of it is written any more.
+            _positionTimer?.cancel();
+            _positionTimer = null;
             _deskId = registry.desks.first.id;
             _layout = _loadDeskLayout(_deskId);
             _commands.clear();
@@ -361,10 +369,18 @@ class _ReaderScreenState extends State<ReaderScreen>
         ],
       ),
     );
-    if (confirmed != true) return;
-    _registry.desks.removeWhere((d) => d.id == _deskId);
-    userSet(key: 'desks', value: _registry.encode());
-    _switchDesk(_registry.desks.first.id);
+    if (confirmed != true || !mounted) return;
+    // Nothing of this desk is written after it is gone.
+    _positionTimer?.cancel();
+    _positionTimer = null;
+    final deleted = _deskId;
+    _deskId = _registry.desks.firstWhere((d) => d.id != deleted).id;
+    deleteDesk(_registry, deleted);
+    setState(() {
+      _layout = _loadDeskLayout(_deskId);
+      _commands.clear();
+    });
+    SettingsScope.of(context).setCurrentDeskId(_deskId);
   }
 
   /// A pane reports its reading position. The desk rebuilds only when

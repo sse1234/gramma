@@ -125,9 +125,38 @@ Modules are per device (ADR 0039, amended): a pulled desk that names a
 module this device does not hold is shown with that view saying so,
 and is not rewritten.
 
-Still open: a device that ran before it was connected has a desk list
-of its own, and the list is one key. Whichever list was written last
-wins when the device joins — the new device's single desk replaces
-the list of the others if theirs is older. The desks themselves stay
-in the store; only the list forgets them.
+## Amendment (2027-01-01): two desk lists become one
+
+The list of desks is one key, so of two lists the newer wins as a
+whole. That is right for a rename or a new order. It is wrong for two
+lists that never knew each other. A device that ran before it was
+connected has a list of its own — its first run writes one — and on
+joining, whichever list was written last replaced the other: the
+desks it did not name vanished from the menu of every device, though
+their layouts stayed in the store. Desks made on two devices while
+both were offline met the same end.
+
+The list stays one key; the pull repairs it:
+
+- A pulled list that no longer names a desk this device listed gets
+  that desk back, at its end, and the repaired list is written. A
+  device that pulls the repaired list has nothing to add, so the lists
+  settle after one round.
+- A desk given back under a name the list already holds is numbered
+  ("Desk 1 (2)").
+- Deleting a desk empties its layout (`desk/<id>` becomes the empty
+  value) before the list is written without it. An empty layout is
+  what tells a deleted desk from one the other list merely never
+  named, and only a deleted desk is left out.
+
+A device joining with a first-run desk it never used adds that desk to
+the list of all; it can be deleted there like any other.
+
+Versions before this amendment delete a desk without emptying its
+layout. A desk deleted on such a device comes back once on a device
+with the repair, and is gone for good when deleted there.
+
+A pull made from the settings — where sync is connected — is now seen
+by the desk when the settings close; the desk used to keep the list it
+had in memory and write that one back with its next change.
 

@@ -18,6 +18,10 @@ are the app's `pubspec.yaml` version, tags are `v<version>`.
 - A running app takes up the reading position another device wrote
   when it returns to the foreground; it used to stay where it was and
   write its old position back (ADR 0014, amended).
+- Connecting a device that already has desks no longer replaces one
+  device's list of desks with the other's: the lists become one. The
+  same holds for desks made on two devices while offline (ADR 0014,
+  amended).
 - A view whose module is not on this device says so and names it,
   instead of taking another text and writing that into the desk — and
   with sync onto every device. The view shows its module again once it
