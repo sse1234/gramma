@@ -82,6 +82,91 @@ class _CommentaryPaneState extends State<CommentaryPane> {
   /// typeface, text size, and pane measure all shape the layout.
   final Map<String, List<CommentLayoutView>> _layouts = {};
   final Set<String> _pending = {};
+
+  /// The layouts last shown, per "Book.Ch", of the same commentary at
+  /// another measure or size. They stay on screen until the text is set
+  /// anew: a view being resized is relaid with every pixel, and showing
+  /// nothing in between would both flicker and lose the place.
+  final Map<String, List<CommentLayoutView>> _previous = {};
+
+  /// The list's own scrolling. It never restores an offset by itself —
+  /// the place is kept here, by entry ([_keepPlace]).
+  late final ScrollController _scroll = ScrollController(
+    keepScrollOffset: false,
+  )..addListener(_trackPlace);
+
+  /// What the list holds, top to bottom: each entry by its key and
+  /// height, a chapter heading with a null id.
+  List<({String? id, double height})> _extents = const [];
+
+  /// The entry at the view's top and how far into it the view stands,
+  /// as a fraction of the entry's height; null at the list's start.
+  String? _placeId;
+  double _placeFraction = 0;
+
+  void _trackPlace() {
+    if (!_scroll.hasClients) return;
+    final offset = _scroll.offset;
+    _placeId = null;
+    if (offset <= 0) return;
+    var top = 0.0;
+    for (final extent in _extents) {
+      if (extent.id != null && offset < top + extent.height) {
+        _placeId = extent.id;
+        _placeFraction = ((offset - top) / extent.height).clamp(0.0, 1.0);
+        return;
+      }
+      top += extent.height;
+    }
+  }
+
+  /// Takes the list's new [extents] and, when they are the same entries
+  /// at other heights — the text set anew at another measure — moves
+  /// the view to where it stood: the same entry, as far into it. Done
+  /// while the list is being laid out, so no frame shows another place.
+  void _keepPlace(
+    List<({String? id, double height})> extents,
+    double viewHeight,
+  ) {
+    final before = _extents;
+    _extents = extents;
+    if (!_scroll.hasClients) {
+      _placeId = null;
+      return;
+    }
+    var reflowed = before.length == extents.length;
+    var changed = false;
+    for (var i = 0; reflowed && i < extents.length; i++) {
+      reflowed = before[i].id == extents[i].id;
+      changed = changed || before[i].height != extents[i].height;
+    }
+    final id = _placeId;
+    if (!reflowed) {
+      // Other entries: the view follows the text it is linked to.
+      _trackPlace();
+      return;
+    }
+    if (!changed || id == null) return;
+    var top = 0.0;
+    var total = 0.0;
+    double? target;
+    for (final extent in extents) {
+      if (extent.id == id) target = top + _placeFraction * extent.height;
+      top += extent.height;
+      total = top;
+    }
+    if (target == null) return;
+    final max = total > viewHeight ? total - viewHeight : 0.0;
+    _scroll.position.correctPixels(target.clamp(0.0, max));
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    _images.dispose();
+    super.dispose();
+  }
+
   late final ModuleImages _images = ModuleImages()..addListener(_repaint);
 
   void _repaint() {
@@ -114,6 +199,11 @@ class _CommentaryPaneState extends State<CommentaryPane> {
     final key = '$book.$chapter';
     if (_layouts.containsKey(key) || _pending.contains(key)) return;
     _pending.add(key);
+    final signature = _signature;
+    // A result for a measure the view has left already is still nearer
+    // to it than what is shown: it replaces the previous layout.
+    bool sameText() =>
+        signature.split('|').first == _signature.split('|').first;
     layoutComments(
           moduleCode: module,
           bookOsis: book,
@@ -122,9 +212,14 @@ class _CommentaryPaneState extends State<CommentaryPane> {
         )
         .then((layouts) {
           if (!mounted) return;
+          if (signature != _signature) {
+            if (sameText()) setState(() => _previous[key] = layouts);
+            return;
+          }
           setState(() {
             _pending.remove(key);
             _layouts[key] = layouts;
+            _previous.remove(key);
           });
           _images.ensure(
             module,
@@ -134,10 +229,11 @@ class _CommentaryPaneState extends State<CommentaryPane> {
           );
         })
         .catchError((_) {
-          if (!mounted) return;
+          if (!mounted || signature != _signature) return;
           setState(() {
             _pending.remove(key);
             _layouts[key] = const [];
+            _previous.remove(key);
           });
         });
   }
@@ -209,10 +305,21 @@ class _CommentaryPaneState extends State<CommentaryPane> {
             '$module|${settings.fontFamily}|${fontSize.toStringAsFixed(1)}|'
             '${width.toStringAsFixed(0)}';
         if (signature != _signature) {
+          if (_signature.split('|').first == module) {
+            _previous.addAll(_layouts);
+          } else {
+            _previous.clear();
+          }
           _signature = signature;
           _layouts.clear();
           _pending.clear();
         }
+        final lineHeight = fontSize * settings.lineSpacing;
+        final headingStyle = theme.textTheme.titleSmall;
+        final headingHeight =
+            ((headingStyle?.fontSize ?? 14) * (headingStyle?.height ?? 1.43))
+                .ceilToDouble();
+        final extents = <({String? id, double height})>[];
         final startVerse = _verseOf(anchor);
         final endVerse = _verseOf(widget.followedAnchorEnd ?? '');
         final multiChapter = indexes.length > 1;
@@ -222,7 +329,7 @@ class _CommentaryPaneState extends State<CommentaryPane> {
           final chapter = spine[index];
           final key = '${chapter.bookOsis}.${chapter.chapter}';
           _ensureLayout(module, chapter.bookOsis, chapter.chapter, ems);
-          final layouts = _layouts[key];
+          final layouts = _layouts[key] ?? _previous[key];
           if (layouts == null) {
             loading = true;
             continue;
@@ -243,14 +350,29 @@ class _CommentaryPaneState extends State<CommentaryPane> {
             return true;
           }).toList();
           if (multiChapter && visible.isNotEmpty) {
+            // A fixed height, like every item's: the place is kept by
+            // arithmetic on them ([_keepPlace]).
+            extents.add((id: null, height: headingHeight + 14));
             items.add(
               Padding(
                 padding: const EdgeInsets.only(top: 10, bottom: 4),
-                child: Text(chapter.heading, style: theme.textTheme.titleSmall),
+                child: SizedBox(
+                  height: headingHeight,
+                  child: Text(
+                    chapter.heading,
+                    style: headingStyle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
               ),
             );
           }
           for (final entry in visible) {
+            extents.add((
+              id: '$key.${entry.verseStart}',
+              height: 16 + entry.lines.length * lineHeight,
+            ));
             items.add(
               Padding(
                 key: Key('comment-$key.${entry.verseStart}'),
@@ -274,6 +396,8 @@ class _CommentaryPaneState extends State<CommentaryPane> {
           }
         }
         if (items.isEmpty) {
+          _extents = const [];
+          _placeId = null;
           if (loading) return const SizedBox.shrink();
           return _hint(
             theme,
@@ -281,7 +405,13 @@ class _CommentaryPaneState extends State<CommentaryPane> {
             key: const Key('no-commentary'),
           );
         }
-        return ListView(key: const Key('commentary-list'), children: items);
+        _keepPlace(extents, constraints.maxHeight);
+        return ListView(
+          key: const Key('commentary-list'),
+          controller: _scroll,
+          padding: EdgeInsets.zero,
+          children: items,
+        );
       },
     );
   }

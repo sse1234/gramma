@@ -936,6 +936,89 @@ void main() {
     semantics.dispose();
   });
 
+  testWidgets('resizing a commentary view keeps its place', (tester) async {
+    _freshUserStore();
+    tester.view.physicalSize = const Size(1000, 300);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(GrammaApp(settings: SettingsController(prefs)));
+    await _settleLayouts(tester);
+
+    await tester.tap(find.byKey(const Key('add-view')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('add-commentary')));
+    await tester.pumpAndSettle();
+    await _selectRef(tester, book: 'Gen', chapter: 1);
+    await _settle(
+      tester,
+      () => _found(find.byKey(const Key('comment-Gen.1.1'))),
+    );
+
+    final list = find.byKey(const Key('commentary-list'));
+    ScrollPosition position() => tester
+        .state<ScrollableState>(
+          find.descendant(of: list, matching: find.byType(Scrollable)),
+        )
+        .position;
+    // Into the second half of the text: past the first entry's start.
+    position().jumpTo(position().maxScrollExtent * 0.7);
+    await tester.pumpAndSettle();
+
+    // The entry standing at the view's top, and how far into it.
+    (Key, double) place() {
+      final top = tester.getRect(list).top;
+      for (final element in find.byType(TypesetProse).evaluate()) {
+        final rect = tester.getRect(find.byWidget(element.widget));
+        if (rect.top <= top && rect.bottom > top) {
+          Key? key;
+          element.visitAncestorElements((ancestor) {
+            final k = ancestor.widget.key;
+            if (k is ValueKey<String> && k.value.startsWith('comment-')) {
+              key = k;
+              return false;
+            }
+            return true;
+          });
+          return (key!, (top - rect.top) / rect.height);
+        }
+      }
+      fail('no entry at the top of the commentary');
+    }
+
+    final before = place();
+    final widthBefore = tester.getSize(list).width;
+    expect(before.$2, greaterThan(0.05), reason: 'scrolled into an entry');
+
+    // The window narrows: the commentary's measure changes and its text
+    // is set anew.
+    tester.view.physicalSize = const Size(860, 300);
+    await tester.pump();
+    expect(
+      list,
+      findsOneWidget,
+      reason: 'the text stays on screen while it is set anew',
+    );
+    await _settle(tester, () {
+      if (!_found(list)) return false;
+      final prose = find.byType(TypesetProse).evaluate();
+      if (prose.isEmpty) return false;
+      final layout = (prose.first.widget as TypesetProse).layout;
+      final width = tester.getSize(list).width;
+      return width < widthBefore &&
+          (layout.measureUnits / layout.unitsPerEm * 16 - width).abs() < 2;
+    });
+    await tester.pumpAndSettle();
+
+    final after = place();
+    expect(after.$1, before.$1, reason: 'the same entry stands at the top');
+    expect(
+      after.$2,
+      moreOrLessEquals(before.$2, epsilon: 0.05),
+      reason: 'at the same place in it',
+    );
+  });
+
   testWidgets('a status-bar tap on iOS leaves the side views where they are', (
     tester,
   ) async {

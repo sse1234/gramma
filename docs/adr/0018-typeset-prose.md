@@ -65,3 +65,33 @@ doctrine to protect for secondary literature.
   pane is the working precedent for how unprotected measures feel.
 - The footnotes pane and previews stay plain text: they are short
   glance material, and their scales already serve them well.
+
+## Amendment (2027-01-01): a commentary keeps its place while it is set anew
+
+The commentary's measure is free, so dragging the divider beside it
+sets its text anew with every pixel. The view dropped its layouts at
+each new width and showed nothing until the next arrived; the list went
+with them and came back at its beginning, whatever had been read.
+
+Two things changed:
+
+- The layouts last shown stay on screen until the new ones arrive —
+  the same text at a measure a few pixels off — so the view neither
+  blinks nor loses its list. A result that arrives for a width the view
+  has left again replaces what is shown all the same: it is nearer to
+  the current width. Another commentary's layouts are never kept.
+- The view's place is an entry and a fraction of its height, not a
+  pixel offset: the entry standing at the view's top and how far into
+  it the view is scrolled. When the same entries arrive at other
+  heights, the list is moved to that place while it is laid out, so no
+  frame shows another one. Every item therefore has a height known from
+  its layout — lines times leading, and a fixed height for a chapter's
+  heading.
+
+The place is a fraction, not a character: after a reflow the line at
+the top is the one the same share of the entry's lines down, which for
+long entries can be a line off. When the linked text moves and the
+entries themselves change, the view follows as before.
+
+The book, devotional and dictionary views drop their layouts at a new
+width in the same way and are not changed by this amendment.
