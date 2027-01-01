@@ -67,3 +67,23 @@ the geometry of the list — where a chapter's text begins below its
 heading, and the line height — instead of estimating it from the
 fraction of the chapter scrolled past, which was off by a line or two
 and stored the wrong verse in short chapters.
+
+## Amendment (2027-01-01): no view answers the system's "scroll to top"
+
+On iOS a tap on the status bar asks the app to scroll its "primary"
+scrollable to the top, and Flutter's scroll views take that role
+unasked on a phone or tablet. On a desk that meant the commentary, the
+footnotes, the notes and every other view built on a plain list — but
+not the Bible text, which drives its own scrolling. And which tap
+counts is iOS's call, not the app's: on an iPad the tools button in the
+title bar set it off, and a commentary being read returned to its
+beginning.
+
+A desk has no primary scrollable. Its views hold reading positions,
+and a position changes when the reader moves it or a linked view
+does — not as a side effect of a tap elsewhere. The desk's body is
+therefore cut off from the screen's primary scroll controller
+(`PrimaryScrollController.none`), so each view scrolls with a
+controller of its own and the system's request finds nothing to move.
+Screens that are one list, like the settings, keep the platform's
+behaviour.

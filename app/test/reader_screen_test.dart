@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride;
 import 'package:flutter/gestures.dart'
     show PointerDeviceKind, TapGestureRecognizer;
 import 'package:material_ui/material_ui.dart';
@@ -932,6 +934,76 @@ void main() {
       reason: 'Open navigates the linked text view',
     );
     semantics.dispose();
+  });
+
+  testWidgets('a status-bar tap on iOS leaves the side views where they are', (
+    tester,
+  ) async {
+    // iOS reports "scroll to top" when the status bar is tapped, and on an
+    // iPad it did so for a tap on the tools button too. A desk holds reading
+    // positions; none of its views gives one up for that (ADR 0008).
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    try {
+      _freshUserStore();
+      tester.view.physicalSize = const Size(1000, 300);
+      tester.view.devicePixelRatio = 1.0;
+      // The status bar the tap lands on: without its height the Scaffold
+      // does not count itself as under the tap.
+      tester.view.padding = const FakeViewPadding(top: 32);
+      tester.view.viewPadding = const FakeViewPadding(top: 32);
+      addTearDown(tester.view.resetPadding);
+      addTearDown(tester.view.resetViewPadding);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(GrammaApp(settings: SettingsController(prefs)));
+      await _settleLayouts(tester);
+
+      await tester.tap(find.byKey(const Key('add-view')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('add-commentary')));
+      await tester.pumpAndSettle();
+      await _selectRef(tester, book: 'Gen', chapter: 1);
+      await _settle(
+        tester,
+        () => _found(find.byKey(const Key('comment-Gen.1.1'))),
+      );
+
+      ScrollPosition position() => tester
+          .state<ScrollableState>(
+            find.descendant(
+              of: find.byKey(const Key('commentary-list')),
+              matching: find.byType(Scrollable),
+            ),
+          )
+          .position;
+      expect(
+        position().maxScrollExtent,
+        greaterThan(40),
+        reason: 'the commentary must be longer than its view for this test',
+      );
+      position().jumpTo(40);
+      await tester.pumpAndSettle();
+
+      // Opening the tools menu is not a scroll.
+      await tester.tap(find.byKey(const Key('tools-menu')));
+      await tester.pumpAndSettle();
+      expect(position().pixels, 40);
+      await tester.tapAt(const Offset(5, 290));
+      await tester.pumpAndSettle();
+
+      // What the iOS embedder sends for a status-bar tap.
+      await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+        SystemChannels.statusBar.name,
+        SystemChannels.statusBar.codec.encodeMethodCall(
+          const MethodCall('handleScrollToTop'),
+        ),
+        (_) {},
+      );
+      await tester.pumpAndSettle();
+      expect(position().pixels, 40, reason: 'the commentary keeps its place');
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
   });
 
   /// Center of the first run whose text contains [word] in the painted

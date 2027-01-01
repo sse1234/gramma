@@ -658,25 +658,30 @@ class _ReaderScreenState extends State<ReaderScreen>
       },
       child: Scaffold(
         appBar: reading ? null : appBar,
-        body: SafeArea(
-          child: LayoutBuilder(
-            builder: (context, outer) {
-              final narrow = outer.maxWidth < 500;
-              return Padding(
-                padding: EdgeInsets.fromLTRB(
-                  narrow ? 10 : 24,
-                  16,
-                  narrow ? 10 : 24,
-                  0,
-                ),
-                child: DeskGrid(
-                  layout: _layout,
-                  structureEpoch: _structureEpoch,
-                  paneBuilder: _pane,
-                  onChanged: _save,
-                ),
-              );
-            },
+        // No view of a desk is the screen's "primary" scrollable: iOS
+        // scrolls that one to the top on a status-bar tap, and a desk's
+        // views hold reading positions (ADR 0008).
+        body: PrimaryScrollController.none(
+          child: SafeArea(
+            child: LayoutBuilder(
+              builder: (context, outer) {
+                final narrow = outer.maxWidth < 500;
+                return Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    narrow ? 10 : 24,
+                    16,
+                    narrow ? 10 : 24,
+                    0,
+                  ),
+                  child: DeskGrid(
+                    layout: _layout,
+                    structureEpoch: _structureEpoch,
+                    paneBuilder: _pane,
+                    onChanged: _save,
+                  ),
+                );
+              },
+            ),
           ),
         ),
       ),

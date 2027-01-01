@@ -14,6 +14,12 @@ are the app's `pubspec.yaml` version, tags are `v<version>`.
 - A commentary entry that starts at verse 0, SWORD's place for an
   introduction, shows without a verse number.
 
+### Fixed
+- On iPhone and iPad a commentary, the footnotes or another side view
+  no longer returns to its beginning when the status bar is tapped —
+  which on an iPad a tap on the tools button counted as (ADR 0008,
+  amended).
+
 ## [1.1.8] - 2026-11-14
 
 ### Added
