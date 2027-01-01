@@ -23,6 +23,7 @@ class BookPane extends StatefulWidget {
   const BookPane({
     super.key,
     required this.module,
+    this.missingModule,
     required this.modules,
     required this.onModule,
     required this.anchor,
@@ -38,6 +39,10 @@ class BookPane extends StatefulWidget {
   });
 
   final String? module;
+
+  /// The code of a module this view names and this device does not
+  /// hold (ADR 0039, amended); [module] is null then.
+  final String? missingModule;
   final List<ModuleView> modules;
   final ValueChanged<String> onModule;
 
@@ -315,6 +320,7 @@ class _BookPaneState extends State<BookPane> {
             badge: widget.badge,
             dragHandle: widget.dragHandle,
             moduleCode: widget.module,
+            missingModule: widget.missingModule,
             modules: [
               for (final m in widget.modules)
                 (code: m.code, title: m.title, strongs: m.strongs),
@@ -334,12 +340,16 @@ class _BookPaneState extends State<BookPane> {
 
   Widget _body(ThemeData theme) {
     final module = widget.module;
-    if (module == null || widget.modules.isEmpty) {
+    final missing = widget.missingModule;
+    if (missing != null || module == null || widget.modules.isEmpty) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Text(
-            context.l10n.noBookModules,
+            missing != null
+                ? context.l10n.moduleMissing(missing)
+                : context.l10n.noBookModules,
+            key: missing != null ? const Key('module-missing') : null,
             style: theme.textTheme.bodyMedium,
             textAlign: TextAlign.center,
           ),

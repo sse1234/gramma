@@ -15,6 +15,16 @@ are the app's `pubspec.yaml` version, tags are `v<version>`.
   introduction, shows without a verse number.
 
 ### Fixed
+- A running app takes up the reading position another device wrote
+  when it returns to the foreground; it used to stay where it was and
+  write its old position back (ADR 0014, amended).
+- A view whose module is not on this device says so and names it,
+  instead of taking another text and writing that into the desk — and
+  with sync onto every device. The view shows its module again once it
+  is imported. The same holds for a module deleted here (ADR 0039,
+  amended).
+- A restored reading position no longer moves up by a verse with
+  every restart (ADR 0008, amended).
 - On iPhone and iPad a commentary, the footnotes or another side view
   no longer returns to its beginning when the status bar is tapped —
   which on an iPad a tap on the tools button counted as (ADR 0008,

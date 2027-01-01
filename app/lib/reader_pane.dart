@@ -34,6 +34,23 @@ int? verseAtLineStart(List<LineView> lines, int line) {
   return null;
 }
 
+/// The line a stored place of [verse] stands for: the first line that
+/// reads as that verse ([verseAtLineStart]), so a view sent there
+/// reports the same verse again. Null when no line starts in the verse
+/// — a short one, begun and ended inside a line.
+///
+/// A place is read from the line at the view's top, which as a rule
+/// begins in the tail of a verse. Going back to the line where that
+/// verse *begins* landed a line or more higher, in the verse before:
+/// every restart, and every change of device, moved the text up by a
+/// verse.
+int? placeLineOfVerse(List<LineView> lines, int verse) {
+  for (var i = 0; i < lines.length; i++) {
+    if (verseAtLineStart(lines, i) == verse) return i;
+  }
+  return null;
+}
+
 /// Verse of the last run at [line], walking backward past spacer lines.
 int? verseAtLineEnd(List<LineView> lines, int line) {
   if (lines.isEmpty) return null;
@@ -175,6 +192,9 @@ class _ReaderPaneState extends State<ReaderPane>
   WordLookup? get wordLookup => widget.onWordLookup;
 
   ModuleView? _active;
+
+  /// The text this view names when this device does not hold it.
+  String? _missingModule;
   List<ChapterRefView> _spine = const [];
   List<int>? _lineCounts;
 
@@ -276,8 +296,28 @@ class _ReaderPaneState extends State<ReaderPane>
   void didUpdateWidget(ReaderPane old) {
     super.didUpdateWidget(old);
     if (widget.libraryEpoch != old.libraryEpoch ||
-        (widget.spec.module != _active?.code && widget.spec.module != null)) {
+        (widget.spec.module != (_active?.code ?? _missingModule) &&
+            widget.spec.module != null)) {
       _loadModule();
+    } else if (!identical(widget.spec, old.spec) &&
+        widget.spec.follow == null) {
+      // The desk was read anew: changed on another device and pulled
+      // (ADR 0014). If this view's place moved there, the view goes to
+      // it; staying would also write the old place back over the new.
+      final place = widget.spec.anchor;
+      if (place != null && place != _lastAnchor) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || widget.spec.anchor != place) return;
+          final index = _indexOfOsis(place);
+          if (index < 0) return;
+          final verse = _verseOfOsis(place);
+          _jumpToChapter(
+            index,
+            verse: verse != null && verse > 1 ? verse : null,
+            place: true,
+          );
+        });
+      }
     }
     if (widget.followedAnchor != old.followedAnchor &&
         widget.followedAnchor != null &&
@@ -403,6 +443,19 @@ class _ReaderPaneState extends State<ReaderPane>
     return null;
   }
 
+  /// The line a stored place of [verse] stands for
+  /// ([placeLineOfVerse]), or where the verse begins when no line
+  /// starts in it; null while the layout is not loaded.
+  int? _placeLineOfVerse(int chapterIndex, int verse) {
+    final layout = _layouts[chapterIndex];
+    if (layout == null) {
+      _requestLayout(chapterIndex);
+      return null;
+    }
+    return placeLineOfVerse(layout.lines, verse) ??
+        _lineOfVerse(chapterIndex, verse);
+  }
+
   /// Verse shown at a chapter-local text line, from the loaded layout.
   int? _verseAtLine(int chapterIndex, int line) {
     final layout = _layouts[chapterIndex];
@@ -431,13 +484,16 @@ class _ReaderPaneState extends State<ReaderPane>
 
   void _loadModule() {
     final available = widget.modules;
+    final wanted = widget.spec.module;
     setState(() {
-      _active = available.isEmpty
-          ? null
-          : available.firstWhere(
-              (m) => m.code == widget.spec.module,
-              orElse: () => available.first,
-            );
+      // A view that names no text takes the first. One that names a
+      // text this device does not hold shows none and says so (ADR
+      // 0039, amended): taking another wrote it into the desk, and
+      // with sync onto the device that does hold the text.
+      _active = wanted == null
+          ? available.firstOrNull
+          : available.where((m) => m.code == wanted).firstOrNull;
+      _missingModule = _active == null ? wanted : null;
       _spine = _active == null ? const [] : contents(moduleCode: _active!.code);
       _layouts.clear();
       _loading.clear();
@@ -534,7 +590,7 @@ class _ReaderPaneState extends State<ReaderPane>
     final verse = _verseOfOsis(target);
     _visibleVerse = verse;
     _pendingVerseJump = verse != null && verse > 1
-        ? (index: index, verse: verse)
+        ? (index: index, verse: verse, place: true)
         : null;
   }
 
@@ -561,7 +617,7 @@ class _ReaderPaneState extends State<ReaderPane>
     final verse = _verseOfOsis(target!);
     if (verse == null || verse <= 1) return;
     final line = _layouts.containsKey(index)
-        ? _lineOfVerse(index, verse)
+        ? _placeLineOfVerse(index, verse)
         : null;
     if (line != null) {
       // As a jump does: the columns are counted from the verse's line.
@@ -570,7 +626,7 @@ class _ReaderPaneState extends State<ReaderPane>
         plan.groupStart(_columns.anchorLine + _headingLines + line),
       );
     } else if (!_layouts.containsKey(index)) {
-      _pendingVerseJump = (index: index, verse: verse);
+      _pendingVerseJump = (index: index, verse: verse, place: true);
     }
   }
 
@@ -646,7 +702,7 @@ class _ReaderPaneState extends State<ReaderPane>
             // In the same frame: the chapter appears at the verse, not
             // at its first line for a frame.
             _pendingVerseJump = null;
-            _jumpToChapter(index, verse: pending.verse);
+            _jumpToChapter(index, verse: pending.verse, place: pending.place);
           }
         })
         .whenComplete(() => _loading.remove(index));
@@ -787,13 +843,21 @@ class _ReaderPaneState extends State<ReaderPane>
   /// A verse jump made before its chapter was typeset: completed when
   /// the layout arrives, so a jump from the selector or a reading plan
   /// lands on the verse and not on the chapter's first line.
-  ({int index, int verse})? _pendingVerseJump;
+  ///
+  /// [place] marks a stored place gone back to, as against a verse
+  /// asked for: it stands for the line that reads as the verse
+  /// ([placeLineOfVerse]), not for the line the verse begins in.
+  ({int index, int verse, bool place})? _pendingVerseJump;
 
-  void _jumpToChapter(int index, {int? verse}) {
-    final targetLine = verse == null ? null : _lineOfVerse(index, verse);
+  void _jumpToChapter(int index, {int? verse, bool place = false}) {
+    final targetLine = verse == null
+        ? null
+        : place
+        ? _placeLineOfVerse(index, verse)
+        : _lineOfVerse(index, verse);
     _pendingVerseJump =
         verse != null && targetLine == null && !_layouts.containsKey(index)
-        ? (index: index, verse: verse)
+        ? (index: index, verse: verse, place: place)
         : null;
     if (_columns.attached) {
       final plan = _columns.plan!;
@@ -973,6 +1037,7 @@ class _ReaderPaneState extends State<ReaderPane>
               ),
             ),
       moduleCode: _active?.code,
+      missingModule: _missingModule,
       modules: [
         for (final m in widget.modules)
           (code: m.code, title: m.title, strongs: m.strongs),
@@ -1015,9 +1080,18 @@ class _ReaderPaneState extends State<ReaderPane>
               onTap: widget.onToggleMode,
               child: _spine.isEmpty
                   ? Center(
-                      child: Text(
-                        context.l10n.importToBegin,
-                        style: theme.textTheme.bodyLarge,
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Text(
+                          _missingModule != null
+                              ? context.l10n.moduleMissing(_missingModule!)
+                              : context.l10n.importToBegin,
+                          key: _missingModule != null
+                              ? const Key('module-missing')
+                              : null,
+                          style: theme.textTheme.bodyLarge,
+                          textAlign: TextAlign.center,
+                        ),
                       ),
                     )
                   : LayoutBuilder(

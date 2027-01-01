@@ -116,3 +116,26 @@ list — one column — and then changes to its columns; it shows the
 right text while it does. Keeping the count between starts would
 remove that change and is left for later.
 
+## Amendment (2027-01-01): a stored place is the line that reads as its verse
+
+A view reports its place as the verse at the start of its top line,
+and that line as a rule begins in the tail of a verse begun on a line
+before. Restoring the place went to the line where the verse *begins*:
+a line or more higher, whose start reads as the verse before. The view
+then reported that verse, and the next restore went higher again.
+Every restart moved the text up by a verse; with a running app taking
+up pulled places (ADR 0014, amended) every change of device would
+have.
+
+A stored place now stands for the first line that reads as its verse,
+so a view sent there reports the same verse again and stays. A verse
+that never starts a line — begun and ended inside one — falls back to
+the line it begins in. A verse *asked for* — from the selector, a
+reference, a reading plan, the history — still opens at the line the
+verse begins in.
+
+The place is exact when the view stood on the first line of the
+verse's tail, and at most the verse's remaining lines higher
+otherwise: a place names a verse, not a line, and lines differ between
+devices anyway.
+

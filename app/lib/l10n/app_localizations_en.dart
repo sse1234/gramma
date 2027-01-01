@@ -256,6 +256,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get importToBegin => 'Import an OSIS module to begin reading';
 
   @override
+  String moduleMissing(String code) {
+    return 'The module “$code” is not on this device. Import it, or choose another above.';
+  }
+
+  @override
   String passageNotAvailable(String module) {
     return 'Passage not available in $module';
   }

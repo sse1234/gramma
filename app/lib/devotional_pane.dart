@@ -19,6 +19,7 @@ class DevotionalPane extends StatefulWidget {
   const DevotionalPane({
     super.key,
     required this.module,
+    this.missingModule,
     required this.modules,
     required this.onModule,
     required this.anchor,
@@ -34,6 +35,10 @@ class DevotionalPane extends StatefulWidget {
   });
 
   final String? module;
+
+  /// The code of a module this view names and this device does not
+  /// hold (ADR 0039, amended); [module] is null then.
+  final String? missingModule;
   final List<ModuleView> modules;
   final ValueChanged<String> onModule;
 
@@ -130,6 +135,7 @@ class _DevotionalPaneState extends State<DevotionalPane> {
             badge: widget.badge,
             dragHandle: widget.dragHandle,
             moduleCode: widget.module,
+            missingModule: widget.missingModule,
             modules: [
               for (final m in widget.modules)
                 (code: m.code, title: m.title, strongs: m.strongs),
@@ -149,12 +155,16 @@ class _DevotionalPaneState extends State<DevotionalPane> {
 
   Widget _body(ThemeData theme) {
     final module = widget.module;
-    if (module == null || widget.modules.isEmpty) {
+    final missing = widget.missingModule;
+    if (missing != null || module == null || widget.modules.isEmpty) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Text(
-            context.l10n.noDevotionalModules,
+            missing != null
+                ? context.l10n.moduleMissing(missing)
+                : context.l10n.noDevotionalModules,
+            key: missing != null ? const Key('module-missing') : null,
             style: theme.textTheme.bodyMedium,
             textAlign: TextAlign.center,
           ),

@@ -51,6 +51,7 @@ class PaneHeader extends StatelessWidget {
     required this.title,
     this.badge,
     this.moduleCode,
+    this.missingModule,
     this.modules = const [],
     this.onModule,
     this.position,
@@ -75,6 +76,10 @@ class PaneHeader extends StatelessWidget {
 
   /// Loaded module and the available alternatives (text panes only).
   final String? moduleCode;
+
+  /// The code of a module the view names and this device does not hold
+  /// (ADR 0039, amended); [moduleCode] is null then.
+  final String? missingModule;
   final List<ModuleOption> modules;
   final ValueChanged<String>? onModule;
 
@@ -119,6 +124,13 @@ class PaneHeader extends StatelessWidget {
                   isExpanded: true,
                   underline: const SizedBox.shrink(),
                   value: moduleCode,
+                  hint: missingModule == null
+                      ? null
+                      : Text(
+                          missingModule!,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: theme.colorScheme.error),
+                        ),
                   items: [
                     for (final m in modules)
                       DropdownMenuItem(

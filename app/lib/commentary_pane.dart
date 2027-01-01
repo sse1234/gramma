@@ -27,6 +27,7 @@ class CommentaryPane extends StatefulWidget {
   const CommentaryPane({
     super.key,
     required this.module,
+    this.missingModule,
     required this.modules,
     required this.onModule,
     required this.followedAnchor,
@@ -46,6 +47,10 @@ class CommentaryPane extends StatefulWidget {
 
   /// The commentary module shown, and the installed commentaries.
   final String? module;
+
+  /// The code of a module this view names and this device does not
+  /// hold (ADR 0039, amended); [module] is null then.
+  final String? missingModule;
   final List<ModuleView> modules;
   final ValueChanged<String> onModule;
 
@@ -154,6 +159,7 @@ class _CommentaryPaneState extends State<CommentaryPane> {
             badge: widget.badge,
             dragHandle: widget.dragHandle,
             moduleCode: widget.module,
+            missingModule: widget.missingModule,
             modules: [
               for (final m in widget.modules)
                 (code: m.code, title: m.title, strongs: m.strongs),
@@ -178,6 +184,14 @@ class _CommentaryPaneState extends State<CommentaryPane> {
   }
 
   Widget _body(ThemeData theme) {
+    final missing = widget.missingModule;
+    if (missing != null) {
+      return _hint(
+        theme,
+        context.l10n.moduleMissing(missing),
+        key: const Key('module-missing'),
+      );
+    }
     final module = widget.module;
     if (module == null || widget.modules.isEmpty) {
       return _hint(theme, context.l10n.noCommentaryModules);

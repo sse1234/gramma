@@ -74,6 +74,7 @@
   "strongsTagged": "Strong-Nummern",
   "noConcordanceSource": "Importiere eine Bibel mit Strong-Nummern (z. B. die KJV), um Vorkommen zu sehen",
   "importToBegin": "Importiere ein OSIS-Modul, um mit dem Lesen zu beginnen",
+  "moduleMissing": "Das Modul „{code}“ ist auf diesem Gerät nicht vorhanden. Importiere es, oder wähle oben ein anderes.",
   "passageNotAvailable": "Textstelle in {module} nicht verfügbar",
   "planDay": "{name} — Tag {day}",
   "todaysReadings": "Heutige Leseabschnitte",

@@ -257,6 +257,11 @@ class AppLocalizationsDe extends AppLocalizations {
       'Importiere ein OSIS-Modul, um mit dem Lesen zu beginnen';
 
   @override
+  String moduleMissing(String code) {
+    return 'Das Modul „$code“ ist auf diesem Gerät nicht vorhanden. Importiere es, oder wähle oben ein anderes.';
+  }
+
+  @override
   String passageNotAvailable(String module) {
     return 'Textstelle in $module nicht verfügbar';
   }

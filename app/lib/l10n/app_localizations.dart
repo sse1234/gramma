@@ -536,6 +536,12 @@ abstract class AppLocalizations {
   /// **'Import an OSIS module to begin reading'**
   String get importToBegin;
 
+  /// No description provided for @moduleMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'The module “{code}” is not on this device. Import it, or choose another above.'**
+  String moduleMissing(String code);
+
   /// No description provided for @passageNotAvailable.
   ///
   /// In en, this message translates to:

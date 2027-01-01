@@ -316,6 +316,93 @@ void main() {
     expect(_found(find.byKey(const Key('chapter-placeholder'))), isFalse);
   });
 
+  // A place is read from the line at the view's top, which as a rule
+  // begins in a verse's tail. Going back to the line the verse begins
+  // in stood a line higher, in the verse before — and so on with every
+  // restart.
+  testWidgets('a place in a verse\'s tail is gone back to as it stood', (
+    tester,
+  ) async {
+    _freshUserStore();
+    _phoneViewport(tester);
+    await tester.pumpWidget(GrammaApp(settings: SettingsController(prefs)));
+    await _settleLayouts(tester);
+    final registry = DeskRegistry.decode(userGet(key: 'desks')!)!;
+    final key = 'desk/${registry.desks.first.id}';
+    String? anchor() =>
+        RegExp(r'"anchor":"([^"]*)"').firstMatch(userGet(key: key)!)?.group(1);
+    final heading = find.byWidgetPredicate(
+      (w) => w is ChapterHeading && w.text == '1. Mose 1',
+    );
+    double? headingTop() => heading.evaluate().isEmpty
+        ? null
+        : tester.getTopLeft(heading.first).dy -
+              tester.getTopLeft(find.byKey(const Key('vertical-reader'))).dy;
+
+    // Line by line down the first chapter, to the first line that
+    // begins inside a verse begun on the line before.
+    final layout = (await tester.runAsync(
+      () => layoutChapter(
+        moduleCode: 'FixDe',
+        bookOsis: 'Gen',
+        chapter: 1,
+        measureEms:
+            tester
+                .widget<TypesetChapter>(find.byType(TypesetChapter).first)
+                .layout
+                .measureUnits ~/
+            tester
+                .widget<TypesetChapter>(find.byType(TypesetChapter).first)
+                .layout
+                .unitsPerEm,
+      ),
+    ))!;
+    final line = [
+      for (var i = 1; i < layout.lines.length; i++)
+        if (layout.lines[i].runs.isNotEmpty &&
+            !layout.lines[i].runs.first.verseNumber &&
+            layout.lines[i].runs.first.headingLevel == 0 &&
+            layout.lines[i - 1].runs.isNotEmpty &&
+            layout.lines[i - 1].runs.first.verse !=
+                layout.lines[i].runs.first.verse)
+          i,
+    ].first;
+    final verse = layout.lines[line].runs.first.verse;
+    final lineHeight =
+        tester.getSize(find.byType(TypesetChapter).first).height /
+        layout.lines.length;
+    // The text begins below the chapter's heading: twelve pixels and
+    // two lines from the item's top. Dragged there pixel by pixel and
+    // held, so that nothing is flung.
+    final target = headingTop()! - (12 + (2 + line) * lineHeight);
+    final gesture = await tester.startGesture(const Offset(260, 500));
+    for (var i = 0; i < 400 && headingTop()! > target; i++) {
+      await gesture.moveBy(const Offset(0, -1));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await tester.pump(const Duration(milliseconds: 300));
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(headingTop(), target);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    expect(anchor(), 'Gen.1.$verse');
+    final left = headingTop();
+
+    for (var round = 1; round <= 2; round++) {
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump();
+      await tester.pumpWidget(
+        GrammaApp(key: UniqueKey(), settings: SettingsController(prefs)),
+      );
+      await _settleLayouts(tester);
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 1));
+      expect(headingTop(), left, reason: 'restart $round: the same line');
+      expect(anchor(), 'Gen.1.$verse', reason: 'restart $round');
+    }
+  });
+
   testWidgets('in columns, the app reopens at the place it was left at', (
     tester,
   ) async {
@@ -2616,12 +2703,14 @@ void main() {
     expect(find.text('Fixtur Deutsch'), findsWidgets);
   });
 
-  testWidgets('deleting the text a view shows moves the view to another', (
+  testWidgets('a view whose text is deleted says so and takes it back', (
     tester,
   ) async {
-    // ADR 0039: a module leaves the library with all its content; a view
-    // that showed it takes another text, and the file can be imported
-    // again.
+    // ADR 0039, amended: a module leaves the library with all its
+    // content; a view that showed it keeps naming it and says that it
+    // is missing — it took another text once, which rewrote the desk
+    // on every synced device — and shows it again when the file is
+    // imported again.
     _freshUserStore();
     _desktopViewport(tester);
     await tester.pumpWidget(GrammaApp(settings: SettingsController(prefs)));
@@ -2647,18 +2736,30 @@ void main() {
     await tester.pumpAndSettle();
     await _settleLayouts(tester);
     expect(find.text('Testbibel mit Strongs'), findsNothing);
-    expect(find.text('Fixtur Deutsch'), findsWidgets);
     expect([for (final m in modules()) m.code], isNot(contains('KjvTest')));
+    final missing = find.byKey(const Key('module-missing'));
+    expect(missing, findsOneWidget);
+    expect(tester.widget<Text>(missing).data, contains('KjvTest'));
+    expect(find.byType(TypesetColumn), findsNothing);
+    final registry = DeskRegistry.decode(userGet(key: 'desks')!)!;
+    final key = 'desk/${registry.desks.first.id}';
+    await tester.pump(const Duration(seconds: 1));
+    expect(userGet(key: key), contains('"module":"KjvTest"'));
 
-    // The file comes back, for the reader and for the tests that follow.
+    // The file comes back, for the reader and for the tests that
+    // follow: the view shows its text again, unasked.
     await tester.runAsync(
       () => importSwordFile(path: 'test/fixtures/bible.sword.zip'),
     );
     libraryRevision.value++;
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('module-select')).first);
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await _settle(
+      tester,
+      () => _found(find.byKey(const ValueKey('columns-active'))),
+    );
+    expect(find.byKey(const Key('module-missing')), findsNothing);
     expect(find.text('Testbibel mit Strongs'), findsWidgets);
+    expect(userGet(key: key), contains('"module":"KjvTest"'));
   });
 
   testWidgets('the library tab deletes a reading plan', (tester) async {
@@ -3069,6 +3170,190 @@ void main() {
           tester.widget<Text>(find.byKey(const Key('current-position'))).data ==
           '2. Mose 1',
     );
+  });
+
+  // "Continue on another device" (ADR 0014) held only for an app started
+  // anew: a running one pulled the desk on its return to the foreground
+  // and left its text where it was.
+  testWidgets('a running app takes up the place read to on another device', (
+    tester,
+  ) async {
+    _phoneViewport(tester);
+    final folder = Directory.systemTemp.createTempSync('gramma-syncdir');
+    final stores = Directory.systemTemp.createTempSync('gramma-two');
+    void device(String name) {
+      openUserStore(path: '${stores.path}/$name.db');
+      Annotations.invalidate();
+      configureSync(dir: folder.path);
+    }
+
+    device('a');
+    await tester.pumpWidget(GrammaApp(settings: SettingsController(prefs)));
+    await _settleLayouts(tester);
+    String? title() =>
+        tester.widget<Text>(find.byKey(const Key('current-position'))).data;
+    final registry = DeskRegistry.decode(userGet(key: 'desks')!)!;
+    final key = 'desk/${registry.desks.first.id}';
+    String? anchor() =>
+        RegExp(r'"anchor":"([^"]*)"').firstMatch(userGet(key: key)!)?.group(1);
+
+    // A place as a device writes it: read from the text standing there.
+    // (Not in the fixture's last chapters: at the text's end the list
+    // cannot stand where it is sent.)
+    await _selectRef(tester, book: 'Exod', chapter: 1, verse: 5);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 1));
+    final place = anchor()!;
+    expect(place, startsWith('Exod.1.'));
+    expect(place, isNot('Exod.1.1'));
+    final heading = find.byWidgetPredicate(
+      (w) => w is ChapterHeading && w.text == '2. Mose 1',
+    );
+    double? headingTop() => heading.evaluate().isEmpty
+        ? null
+        : tester.getTopLeft(heading.first).dy -
+              tester.getTopLeft(find.byKey(const Key('vertical-reader'))).dy;
+    final there = headingTop();
+    await _selectRef(tester, book: 'Gen', chapter: 1);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 1));
+    expect(title(), '1. Mose 1');
+    expect(anchor(), startsWith('Gen.1'));
+
+    // The other device reads on in the same desk, to that place.
+    device('b');
+    syncNow();
+    userSet(
+      key: key,
+      value: userGet(key: key)!
+          .replaceAll(RegExp(r'"anchor":"[^"]*"'), '"anchor":"$place"'),
+    );
+
+    // Back on the first, which was running all the while.
+    device('a');
+    expect(anchor(), startsWith('Gen.1'));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await _settle(tester, () => title() == '2. Mose 1');
+    await _settleLayouts(tester);
+    await tester.pumpAndSettle();
+    // A place names a verse, not a line: the view stands on the first
+    // line that reads as that verse, at most the verse's own lines
+    // above where the other device stood.
+    final landed = headingTop();
+    expect(landed, isNotNull);
+    expect(landed! - there!, inInclusiveRange(0, 80));
+    // What it writes from here on is the place it took up: the text
+    // does not creep with every change of device.
+    await tester.pump(const Duration(seconds: 1));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump(const Duration(seconds: 1));
+    expect(anchor(), place);
+  });
+
+  // A desk that names a module this device does not hold — synced from
+  // another, or deleted here — took the next one and wrote that into
+  // the desk, and so onto every device.
+  testWidgets('a text that is not on this device is named and kept', (
+    tester,
+  ) async {
+    _freshUserStore();
+    _phoneViewport(tester);
+    await tester.pumpWidget(GrammaApp(settings: SettingsController(prefs)));
+    await _settleLayouts(tester);
+    await tester.pump(const Duration(seconds: 1));
+    final registry = DeskRegistry.decode(userGet(key: 'desks')!)!;
+    final key = 'desk/${registry.desks.first.id}';
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+    userSet(
+      key: key,
+      value: userGet(key: key)!
+          .replaceAll('"module":"FixDe"', '"module":"Fehlt"')
+          .replaceAll(RegExp(r'"anchor":"[^"]*"'), '"anchor":"Exod.2.5"'),
+    );
+    expect(userGet(key: key), contains('"module":"Fehlt"'));
+
+    await tester.pumpWidget(
+      GrammaApp(key: UniqueKey(), settings: SettingsController(prefs)),
+    );
+    for (var i = 0; i < 10; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
+    final missing = find.byKey(const Key('module-missing'));
+    expect(missing, findsOneWidget);
+    expect(tester.widget<Text>(missing).data, contains('Fehlt'));
+    expect(find.byType(TypesetChapter), findsNothing);
+    // Nothing is written over the desk: not with the position's rest,
+    // not when the app is left.
+    await tester.pump(const Duration(seconds: 2));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump(const Duration(seconds: 1));
+    expect(userGet(key: key), contains('"module":"Fehlt"'));
+    expect(userGet(key: key), contains('"anchor":"Exod.2.5"'));
+
+    // The reader may choose a text that is here; it opens at the place.
+    await tester.tap(find.byKey(const Key('module-select')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Fixtur Deutsch').last);
+    await tester.pumpAndSettle();
+    await _settle(
+      tester,
+      () =>
+          tester.widget<Text>(find.byKey(const Key('current-position'))).data ==
+          '2. Mose 2',
+    );
+    expect(find.byKey(const Key('module-missing')), findsNothing);
+    await tester.pump(const Duration(seconds: 1));
+    expect(userGet(key: key), contains('"module":"FixDe"'));
+  });
+
+  testWidgets('a commentary that is not on this device is named and kept', (
+    tester,
+  ) async {
+    _freshUserStore();
+    tester.view.physicalSize = const Size(1000, 600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(GrammaApp(settings: SettingsController(prefs)));
+    await _settleLayouts(tester);
+    await tester.tap(find.byKey(const Key('add-view')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('add-commentary')));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 1));
+    final registry = DeskRegistry.decode(userGet(key: 'desks')!)!;
+    final key = 'desk/${registry.desks.first.id}';
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+    final stored = userGet(key: key)!;
+    final renamed = stored.replaceAllMapped(
+      RegExp(r'("kind":"commentary","module":")[^"]*"'),
+      (m) => '${m[1]}Fehlt"',
+    );
+    expect(renamed, isNot(stored));
+    userSet(key: key, value: renamed);
+
+    await tester.pumpWidget(
+      GrammaApp(key: UniqueKey(), settings: SettingsController(prefs)),
+    );
+    await _settleLayouts(tester);
+    final missing = find.byKey(const Key('module-missing'));
+    expect(missing, findsOneWidget);
+    expect(tester.widget<Text>(missing).data, contains('Fehlt'));
+    // The text beside it is untouched, and so is the desk.
+    expect(find.byType(TypesetColumn), findsWidgets);
+    await tester.pump(const Duration(seconds: 2));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump(const Duration(seconds: 1));
+    expect(userGet(key: key), contains('"module":"Fehlt"'));
   });
 
   _documentImportTests();

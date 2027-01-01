@@ -137,34 +137,36 @@ class _ReaderScreenState extends State<ReaderScreen>
   }
 
   /// The library's contents changed (ADR 0039): the lists are read
-  /// again, a view whose module is gone lets go of it, and every view
-  /// loads its text anew.
+  /// again and every view loads its text anew. A view whose module is
+  /// gone keeps naming it and says that it is missing (ADR 0039,
+  /// amended): the desk is not rewritten, so the module returns to its
+  /// view when it is imported again.
   void _onLibraryChanged() {
     if (!mounted) return;
     setState(() {
       _modules = modules();
       _plans = ReadingPlan.fromLibrary();
-      for (final pane in _layout.allPanes) {
-        if (pane.module != null &&
-            !_modules.any((m) => m.code == pane.module)) {
-          pane.module = null;
-        }
-      }
     });
-    _save();
   }
+
+  /// [code] if this device's library holds that module.
+  String? _held(String? code) =>
+      code != null && _modules.any((m) => m.code == code) ? code : null;
+
+  /// [code] if a view names it and this device's library does not hold
+  /// it: the desk came from another device, or the module was deleted
+  /// here.
+  String? _missing(String? code) =>
+      code == null || _held(code) != null ? null : code;
 
   LayoutModel _loadDeskLayout(String id) {
     final stored = userGet(key: 'desk/$id');
     if (stored != null) {
       final decoded = LayoutModel.decode(stored);
       if (decoded != null) {
-        for (final pane in decoded.allPanes) {
-          if (pane.module != null &&
-              !_modules.any((m) => m.code == pane.module)) {
-            pane.module = null;
-          }
-        }
+        // A module this device does not hold stays named (ADR 0039,
+        // amended): dropping it here wrote the change into the desk
+        // and, with sync, onto every device.
         decoded.ensureBadges();
         return decoded;
       }
@@ -267,6 +269,14 @@ class _ReaderScreenState extends State<ReaderScreen>
         }
       }
       if (changed.contains('desk/$_deskId')) {
+        // The desk was changed on another device. Its views are handed
+        // the new layout; a text view whose place moved there goes to
+        // it (see ReaderPane.didUpdateWidget), so "continue on another
+        // device" (ADR 0014) holds for a running app too. A position
+        // of this device still waiting to be written is older than
+        // what arrived.
+        _positionTimer?.cancel();
+        _positionTimer = null;
         _layout = _loadDeskLayout(_deskId);
         _commands.clear();
       }
@@ -735,7 +745,7 @@ class _ReaderScreenState extends State<ReaderScreen>
           followedAnchor: followedAnchor,
           followedAnchorEnd: _layout.byId(spec.follow)?.anchorEnd,
           onOpenReference: (osis) => _openReference(spec, osis),
-          sourceModule: _layout.byId(spec.follow)?.module,
+          sourceModule: _held(_layout.byId(spec.follow)?.module),
           followValue: spec.follow,
           followOptions: _followOptionsFor(spec),
           readingMode: settings.readingMode,
@@ -748,7 +758,8 @@ class _ReaderScreenState extends State<ReaderScreen>
       case PaneKind.dictionary:
         return DictionaryPane(
           key: ValueKey('pane-${spec.id}'),
-          module: spec.module,
+          module: _held(spec.module),
+          missingModule: _missing(spec.module),
           modules: _dictionaryModules,
           onModule: (code) => _setModule(spec.id, code),
           anchor: spec.anchor,
@@ -765,7 +776,8 @@ class _ReaderScreenState extends State<ReaderScreen>
       case PaneKind.book:
         return BookPane(
           key: ValueKey('pane-${spec.id}'),
-          module: spec.module,
+          module: _held(spec.module),
+          missingModule: _missing(spec.module),
           modules: _bookModules,
           onModule: (code) => _setModule(spec.id, code),
           anchor: spec.anchor,
@@ -783,7 +795,8 @@ class _ReaderScreenState extends State<ReaderScreen>
       case PaneKind.devotional:
         return DevotionalPane(
           key: ValueKey('pane-${spec.id}'),
-          module: spec.module,
+          module: _held(spec.module),
+          missingModule: _missing(spec.module),
           modules: _devotionalModules,
           onModule: (code) => _setModule(spec.id, code),
           anchor: spec.anchor,
@@ -811,12 +824,13 @@ class _ReaderScreenState extends State<ReaderScreen>
       case PaneKind.commentary:
         return CommentaryPane(
           key: ValueKey('pane-${spec.id}'),
-          module: spec.module,
+          module: _held(spec.module),
+          missingModule: _missing(spec.module),
           modules: _commentaryModules,
           onModule: (code) => _setModule(spec.id, code),
           followedAnchor: followedAnchor,
           followedAnchorEnd: _layout.byId(spec.follow)?.anchorEnd,
-          sourceModule: _layout.byId(spec.follow)?.module,
+          sourceModule: _held(_layout.byId(spec.follow)?.module),
           onOpenReference: (osis) => _openReference(spec, osis),
           onWordLookup: _lookupWord,
           followValue: spec.follow,

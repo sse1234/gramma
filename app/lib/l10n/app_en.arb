@@ -83,6 +83,8 @@
   "noConcordanceSource": "Import a Strong's-tagged Bible (e.g. the KJV) to see occurrences",
   "@importedCommentary": {"placeholders": {"title": {"type": "String"}, "entries": {"type": "int"}}},
   "importToBegin": "Import an OSIS module to begin reading",
+  "moduleMissing": "The module “{code}” is not on this device. Import it, or choose another above.",
+  "@moduleMissing": {"placeholders": {"code": {"type": "String"}}},
   "passageNotAvailable": "Passage not available in {module}",
   "@passageNotAvailable": {"placeholders": {"module": {"type": "String"}}},
   "planDay": "{name} — Day {day}",

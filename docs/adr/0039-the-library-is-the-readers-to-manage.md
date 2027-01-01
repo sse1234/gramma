@@ -58,3 +58,37 @@ after importing a text over itself.
   search, like after an import.
 - A desk on another device that names a deleted text falls back the
   way it always did for a text that is not installed.
+
+## Amendment (2027-01-01): a view keeps naming a module this device does not hold
+
+A view whose module was not in the library let go of it: the desk
+dropped the module when it was loaded, a text view took the next Bible
+text, and the desk was written that way. With sync (ADR 0014) that
+write went to every device. A desk arranged on a device that holds a
+text, opened on one that does not, came back with another text or
+none; deleting a text on the phone took it out of the desk on the
+desktop, where it was still installed.
+
+The library is per device and the desk is not, so a module missing
+here is not a change to the desk:
+
+- The desk keeps the module's code. Nothing is written when a desk is
+  loaded or when the library changes.
+- The view says that the module is not on this device and names its
+  code; a text view shows no other text in its place. The other kinds
+  — commentary, dictionary, book, devotional — do the same. Views that
+  follow a text which is missing are handed no source text.
+- The reader can choose a module that is here; that is a change to
+  the desk like any other and is written. A text view then opens at
+  the place the desk held.
+- When the module comes into the library — imported for the first
+  time, or again after a deletion — the view shows it, at its place,
+  without being asked.
+
+This replaces the rule above that a view whose module is gone lets go
+of it, and the last consequence: a desk that names a text which is not
+installed says so on that device and is left as it is.
+
+A text view that names no module at all still takes the first Bible
+text and writes that: a fresh desk, before the first import.
+

@@ -101,3 +101,33 @@ The engine is portable Rust; folder access is the per-platform part.
   open behind the same wire format.
 - The publisher-format constraint (ADR 0002) is untouched: only user data syncs,
   never module content.
+
+## Amendment (2027-01-01): a running app takes up what it pulls
+
+The app pulls when it returns to the foreground — the moment of
+continuing on another device. The pulled desk reached the store and
+the views that are handed their position by the desk, but a text view
+keeps its own place while it runs: it stayed where it was, and with
+its next movement wrote that old place back over the one it had just
+been sent. Continuing on another device worked only for an app started
+anew.
+
+A text view whose place in a pulled desk differs from the one it last
+reported now goes to the pulled place. A position of this device that
+was still waiting to be written when the pull arrived is dropped: the
+pull reported the desk as changed, so what arrived is the newer.
+
+Nothing moves while the reader reads: the app pulls at its start, on
+its return to the foreground, after the settings were open and on
+request, never in between.
+
+Modules are per device (ADR 0039, amended): a pulled desk that names a
+module this device does not hold is shown with that view saying so,
+and is not rewritten.
+
+Still open: a device that ran before it was connected has a desk list
+of its own, and the list is one key. Whichever list was written last
+wins when the device joins — the new device's single desk replaces
+the list of the others if theirs is older. The desks themselves stay
+in the store; only the list forgets them.
+
