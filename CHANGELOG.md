@@ -25,6 +25,12 @@ are the app's `pubspec.yaml` version, tags are `v<version>`.
 - A commentary, book, devotional or dictionary view being resized
   keeps its place instead of returning to its beginning, and keeps its
   text on screen while it is set anew (ADR 0018, amended).
+- The icon of a note without a pen stands over the last word of its
+  verse instead of after it, where it read as the next verse's
+  (ADR 0035, amended).
+- The app opens at the place it was left at from its first frame; it
+  used to show the text's first chapter until the whole text's lines
+  were counted, which was visible on a phone (ADR 0008, amended).
 
 ## [1.1.8] - 2026-11-14
 

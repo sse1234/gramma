@@ -226,6 +226,170 @@ void main() {
     );
   });
 
+  // A view opened at its text's beginning and moved to the stored place
+  // only once the whole text's lines were counted; on a phone the
+  // reader saw the first chapter for that time.
+  testWidgets('on a phone, the app reopens at the place it was left at', (
+    tester,
+  ) async {
+    _freshUserStore();
+    _phoneViewport(tester);
+    await tester.pumpWidget(GrammaApp(settings: SettingsController(prefs)));
+    await _settleLayouts(tester);
+    Finder heading(String text) =>
+        find.byWidgetPredicate((w) => w is ChapterHeading && w.text == text);
+    double? headingTop() {
+      final found = heading('2. Mose 2');
+      if (found.evaluate().isEmpty) return null;
+      return tester.getTopLeft(found.first).dy -
+          tester.getTopLeft(find.byKey(const Key('vertical-reader'))).dy;
+    }
+
+    await _selectRef(tester, book: 'Exod', chapter: 2);
+    await _settleLayouts(tester);
+    await tester.pumpAndSettle();
+    final atStart = headingTop()!;
+    await _selectRef(tester, book: 'Exod', chapter: 2, verse: 5);
+    await tester.pumpAndSettle();
+    final left = headingTop();
+    expect(left == null || left < atStart - 40, isTrue);
+    await tester.pump(const Duration(seconds: 1));
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+    await tester.pumpWidget(
+      GrammaApp(key: UniqueKey(), settings: SettingsController(prefs)),
+    );
+    // Whether the chapter left at is set: its text stands under its
+    // heading, or the heading is scrolled out above the view.
+    bool chapterSet() {
+      final found = heading('2. Mose 2');
+      if (found.evaluate().isEmpty) {
+        return _found(find.byType(TypesetChapter));
+      }
+      return _found(
+        find.descendant(
+          of: find
+              .ancestor(of: found.first, matching: find.byType(Column))
+              .first,
+          matching: find.byType(TypesetChapter),
+        ),
+      );
+    }
+
+    var frames = 0;
+    void expectPlace() {
+      frames++;
+      expect(
+        heading('1. Mose 1'),
+        findsNothing,
+        reason: 'frame $frames: the text\'s beginning is never shown',
+      );
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('current-position')).first)
+            .data,
+        startsWith('2. Mose 2'),
+        reason: 'frame $frames: the title names the place',
+      );
+      if (chapterSet()) {
+        final top = headingTop();
+        expect(
+          top == null || top < atStart - 40,
+          isTrue,
+          reason:
+              'frame $frames: the chapter appears at the verse, not '
+              'at its first line (heading at $top)',
+        );
+      }
+    }
+
+    expectPlace();
+    for (var i = 0; i < 40; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+      expectPlace();
+    }
+    expect(chapterSet(), isTrue);
+    expect(_found(find.byKey(const Key('chapter-placeholder'))), isFalse);
+  });
+
+  testWidgets('in columns, the app reopens at the place it was left at', (
+    tester,
+  ) async {
+    _freshUserStore();
+    tester.view.physicalSize = const Size(1200, 360);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(GrammaApp(settings: SettingsController(prefs)));
+    await _settle(
+      tester,
+      () => _found(find.byKey(const ValueKey('columns-active'))),
+    );
+    final exodus2 = contents(moduleCode: 'FixDe')
+        .indexWhere((c) => c.bookOsis == 'Exod' && c.chapter == 2);
+    bool atVerse(int verse) {
+      final columns = find.byType(TypesetColumn);
+      if (columns.evaluate().isEmpty) return false;
+      final rows = tester.widget<TypesetColumn>(columns.first).rows;
+      if (rows.isEmpty) return false;
+      final row = rows.first;
+      return row is TextRow &&
+          row.chapter == exodus2 &&
+          row.line.runs.any((r) => r.verse == verse);
+    }
+
+    await _selectRef(tester, book: 'Exod', chapter: 2, verse: 5);
+    await _settle(tester, () => atVerse(5));
+    await tester.pump(const Duration(seconds: 1));
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+    await tester.pumpWidget(
+      GrammaApp(key: UniqueKey(), settings: SettingsController(prefs)),
+    );
+    var frames = 0;
+    var inColumns = false;
+    void expectPlace() {
+      frames++;
+      expect(
+        find.byWidgetPredicate(
+          (w) => w is ChapterHeading && w.text == '1. Mose 1',
+        ),
+        findsNothing,
+        reason: 'frame $frames: the text\'s beginning is never shown',
+      );
+      expect(
+        tester
+            .widget<Text>(find.byKey(const Key('current-position')).first)
+            .data,
+        startsWith('2. Mose 2'),
+        reason: 'frame $frames: the title names the place',
+      );
+      if (_found(find.byKey(const ValueKey('columns-active')))) {
+        inColumns = true;
+        expect(
+          atVerse(5),
+          isTrue,
+          reason: 'frame $frames: the columns open at the verse',
+        );
+      }
+    }
+
+    expectPlace();
+    for (var i = 0; i < 40; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+      expectPlace();
+    }
+    expect(inColumns, isTrue);
+  });
+
   testWidgets('a position not yet saved is written when the app is left', (
     tester,
   ) async {

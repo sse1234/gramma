@@ -448,10 +448,20 @@ class _ReaderPaneState extends State<ReaderPane>
       // The new module lands at its chapter's head; the old verse must
       // not narrow the announced range until the head's verse is read.
       _visibleVerse = null;
+      _pendingVerseJump = null;
       _announced = false;
+      _restorePlace();
     });
     final active = _active;
     if (active == null) return;
+    // A list that stands already — the module changed under it — moves
+    // to the place now and not when the lines are counted.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _active?.code != active.code) return;
+      if (_lineCounts == null && _vScroll.isAttached) {
+        _vScroll.jumpTo(index: _topChapter);
+      }
+    });
     if (active.code != widget.spec.module) {
       // After the frame: this runs while the desk builds, and the desk
       // rebuilds when told of the module.
@@ -465,8 +475,9 @@ class _ReaderPaneState extends State<ReaderPane>
     if (_measure != null) _loadKinds();
   }
 
-  /// Counts the module's lines at the pane's measure and restores the
-  /// stored position once they are known.
+  /// Counts the module's lines at the pane's measure. The view does not
+  /// wait for them: it stands at the stored place already
+  /// ([_restorePlace]); the counts give the columns their plan.
   void _loadKinds() {
     final active = _active;
     if (active == null) return;
@@ -479,23 +490,18 @@ class _ReaderPaneState extends State<ReaderPane>
         _lineCounts = [for (final k in kinds) k.length];
         _restoreAnchor();
       });
-      // The vertical list was built before the counts arrived, sitting at
-      // its initial index — move it to the restored chapter for real.
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        if (_topChapter > 0 && _vScroll.isAttached) {
-          _vScroll.jumpTo(index: _topChapter);
-        }
-        // The restored place names a verse: its chapter may be typeset
-        // already (a short text, a chapter near the list's start) — then
-        // nothing would arrive to complete the jump.
         final pending = _pendingVerseJump;
         if (pending != null) {
-          if (_layouts.containsKey(pending.index)) {
-            _jumpToChapter(pending.index, verse: pending.verse);
-          } else {
-            _requestLayout(pending.index);
-          }
+          // The place names a verse whose chapter is not typeset yet.
+          _requestLayout(pending.index);
+        } else if (_columns.attached) {
+          _refreshColumnPosition();
+        } else {
+          // The list stood at the place while the lines were counted —
+          // or where the reader has moved it since.
+          _onVerticalPositions();
         }
       });
       if (_spine.isNotEmpty) {
@@ -504,26 +510,72 @@ class _ReaderPaneState extends State<ReaderPane>
     });
   }
 
-  void _restoreAnchor() {
-    final target = widget.spec.follow != null
-        ? (widget.followedAnchor ?? widget.spec.anchor)
-        : widget.spec.anchor;
+  /// The place this view is to show: its own stored one, or the one it
+  /// follows.
+  String? get _storedPlace => widget.spec.follow != null
+      ? (widget.followedAnchor ?? widget.spec.anchor)
+      : widget.spec.anchor;
+
+  /// Opens the view at its stored place as soon as the module's
+  /// chapters are known. The place names a chapter and a verse: the
+  /// list opens on the chapter and moves to the verse when the chapter
+  /// is typeset — an app reopened, or a desk switched back to, shows
+  /// the verse it was left at.
+  ///
+  /// The place used to wait for the whole text's lines to be counted,
+  /// which the columns need and a list does not: for that time the
+  /// view showed the text's first chapter.
+  void _restorePlace() {
+    final target = _storedPlace;
     if (target == null) return;
     final index = _indexOfOsis(target);
+    if (index < 0) return;
+    _topChapter = index;
+    final verse = _verseOfOsis(target);
+    _visibleVerse = verse;
+    _pendingVerseJump = verse != null && verse > 1
+        ? (index: index, verse: verse)
+        : null;
+  }
+
+  /// The lines are counted: the columns are planned from the stored
+  /// place — from its verse's line when the chapter is typeset, which
+  /// the list standing there has seen to.
+  void _restoreAnchor() {
     final plan = _linePlan();
-    if (index >= 0 && plan != null) {
-      _topChapter = index;
-      _columns.anchorLine = plan.blockStart(index);
-      // The stored place names a verse: the view opens on its chapter
-      // and moves to the verse once the chapter is typeset — a desk
-      // switched back to, or the app reopened, shows the verse it was
-      // left at and not the chapter's first line.
-      final verse = _verseOfOsis(target);
-      _pendingVerseJump = verse != null && verse > 1
-          ? (index: index, verse: verse)
-          : null;
+    if (plan == null || _topChapter >= _spine.length) return;
+    final target = _storedPlace;
+    final index = target == null ? -1 : _indexOfOsis(target);
+    if (index < 0) {
+      _columns.anchorLine = plan.blockStart(_topChapter);
+      return;
+    }
+    if (!_columnsWanted) {
+      // The list keeps its place; the anchor is read from it after the
+      // frame.
+      _columns.anchorLine = plan.blockStart(_topChapter);
+      return;
+    }
+    _topChapter = index;
+    _columns.anchorLine = plan.blockStart(index);
+    final verse = _verseOfOsis(target!);
+    if (verse == null || verse <= 1) return;
+    final line = _layouts.containsKey(index)
+        ? _lineOfVerse(index, verse)
+        : null;
+    if (line != null) {
+      // As a jump does: the columns are counted from the verse's line.
+      _pendingVerseJump = null;
+      _columns.rechunkAt(
+        plan.groupStart(_columns.anchorLine + _headingLines + line),
+      );
+    } else if (!_layouts.containsKey(index)) {
+      _pendingVerseJump = (index: index, verse: verse);
     }
   }
+
+  /// Whether the pane's width calls for columns (set by the build).
+  bool _columnsWanted = false;
 
   void _remeasure() {
     if (!mounted) return;
@@ -591,10 +643,10 @@ class _ReaderPaneState extends State<ReaderPane>
           _refreshColumnPosition();
           final pending = _pendingVerseJump;
           if (pending != null && pending.index == index) {
+            // In the same frame: the chapter appears at the verse, not
+            // at its first line for a frame.
             _pendingVerseJump = null;
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (mounted) _jumpToChapter(index, verse: pending.verse);
-            });
+            _jumpToChapter(index, verse: pending.verse);
           }
         })
         .whenComplete(() => _loading.remove(index));
@@ -980,6 +1032,7 @@ class _ReaderPaneState extends State<ReaderPane>
                         _gutter = geometry.gutter;
                         _vLineHeightPx = _fontSize * _lineSpacing;
                         final columns = geometry.columns;
+                        _columnsWanted = columns >= 2;
                         final Widget reader;
                         if (columns >= 2 &&
                             geometry.measureEms == _measure &&
@@ -1025,8 +1078,10 @@ class _ReaderPaneState extends State<ReaderPane>
   }
 
   Widget _verticalReader() {
+    // Before the lines are counted there is no plan, and the list opens
+    // at the chapter of the stored place.
     final plan = _linePlan();
-    var initial = 0;
+    var initial = _topChapter.clamp(0, _spine.length - 1);
     if (plan != null && plan.totalLines > 0) {
       initial = plan.chapterOfLine(
         _columns.anchorLine.clamp(0, plan.totalLines - 1),

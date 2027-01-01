@@ -60,11 +60,13 @@ class MarkPaint {
 }
 
 /// The icon box of a note on [line] (its anchor line), top-aligned at
-/// [y]: a small glyph in the leading above the end of the verse, so it
-/// sits beside the text rather than on the next verse's number.
+/// [y]: a small glyph in the leading over the end of the verse's last
+/// word, ending where the word ends. Set after the word it stood in
+/// the word space, over the next verse's number, and read as that
+/// verse's; at a line's end it stood outside the measure.
 Rect noteIconRect(MarkPaint mark, double y, double scale, double fontSize) {
-  final left = mark.anchorX! * scale + fontSize * 0.08;
   final size = fontSize * 0.42;
+  final left = math.max(0.0, mark.anchorX! * scale - size);
   return Rect.fromLTWH(left, y - fontSize * 0.2, size, size);
 }
 

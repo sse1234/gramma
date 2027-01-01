@@ -87,3 +87,32 @@ therefore cut off from the screen's primary scroll controller
 controller of its own and the system's request finds nothing to move.
 Screens that are one list, like the settings, keep the platform's
 behaviour.
+
+## Amendment (2027-01-01): a view opens at its stored place at once
+
+A text view opened at its text's beginning and moved to the stored
+place only when the lines of the whole text had been counted. The
+columns need that count for their plan; a list of chapters does not.
+The count typesets every chapter and takes its time on a phone, and
+for that time a reopened app — or one the system had ended in the
+background — showed the first chapter of the Bible before it jumped to
+where the reader had been.
+
+The place is now taken as soon as the module's chapters are known,
+which is before the first frame:
+
+- The list of chapters opens on the stored chapter. When that chapter
+  is typeset the list moves to the stored verse in the same frame, so
+  the chapter appears at the verse and never at its first line.
+- The title names the stored place from the first frame.
+- When the count arrives, a view of one column changes nothing: the
+  list stands where it was opened, or where the reader has moved it
+  since, and the position is read from it. A view of several columns
+  plans them from the stored verse's line, as a jump does, and shows
+  them at the verse in their first frame.
+
+Until the count arrives, a view of several columns still shows the
+list — one column — and then changes to its columns; it shows the
+right text while it does. Keeping the count between starts would
+remove that change and is left for later.
+

@@ -119,6 +119,15 @@ void main() {
     // the end of the verse; a tap elsewhere hits nothing.
     final lines = [for (var i = 0; i < 3; i++) (index: i, top: i * 24.0)];
     final rect = noteIconRect(painted[0], 48, 1, 16);
+    // The icon stands over the end of the verse's last word. Set after
+    // it, it stood in the word space over the next verse's number and
+    // read as that verse's.
+    expect(
+      rect.right,
+      lessThanOrEqualTo(10),
+      reason: 'the icon ends with the last word of its verse',
+    );
+    expect(rect.left, greaterThanOrEqualTo(0), reason: 'within the line');
     expect(
       noteIconAt(lines, 1, 16, painted, rect.center),
       same(painted[0].mark),
