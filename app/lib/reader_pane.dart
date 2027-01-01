@@ -992,15 +992,26 @@ class _ReaderPaneState extends State<ReaderPane>
                         // The selection bar floats over the content: adding
                         // it to the layout would change the column height
                         // mid-gesture and shift the text under the finger.
+                        // It keeps clear of the selection itself: at
+                        // the bottom, or at the top when the selecting
+                        // touch reached the bottom (ADR 0023).
+                        final barOnTop =
+                            selection != null &&
+                            selectionBarOnTop(
+                              constraints.maxHeight,
+                              _vLineHeightPx,
+                            );
                         return Stack(
+                          key: selectionAreaKey,
                           children: [
                             reader,
                             if (selection != null)
                               Positioned(
                                 left: 0,
                                 right: 0,
-                                bottom: 0,
-                                child: selectionBar(theme),
+                                top: barOnTop ? 0 : null,
+                                bottom: barOnTop ? null : 0,
+                                child: selectionBar(theme, onTop: barOnTop),
                               ),
                           ],
                         );
@@ -1222,8 +1233,8 @@ class _ReaderPaneState extends State<ReaderPane>
               onPlainTap: _plainTap,
               onRunTap: (run) => _runTap(index, run),
               onNoteTap: editMark,
-              onSelectStart: (run) => selectStart(index, run),
-              onSelectExtend: (run) => selectExtend(index, run),
+              onSelectStart: (run, at) => selectStart(index, run, at),
+              onSelectExtend: (run, at) => selectExtend(index, run, at),
               onSelectEnd: () {},
               marks: paintMarks(index),
               paneModule: widget.spec.module,

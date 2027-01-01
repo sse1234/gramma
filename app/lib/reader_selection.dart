@@ -33,18 +33,45 @@ mixin ReaderSelection<T extends StatefulWidget> on State<T> {
   RunView? _selectionAnchor;
   VerseSelection? selection;
 
-  void selectStart(int chapterIndex, RunView run) {
+  /// Where the selecting touch has been, as heights in the view: its
+  /// highest and lowest point. The selected words lie between them, so
+  /// the bar is placed clear of that span (ADR 0023).
+  double? _touchTop;
+  double? _touchBottom;
+  double? _touchLatest;
+
+  /// The text area a selection is made in: what the bar floats over.
+  final GlobalKey selectionAreaKey = GlobalKey();
+
+  double? _touchHeight(Offset? at) {
+    if (at == null) return null;
+    final box = selectionAreaKey.currentContext?.findRenderObject();
+    return box is RenderBox && box.hasSize ? box.globalToLocal(at).dy : null;
+  }
+
+  void selectStart(int chapterIndex, RunView run, [Offset? at]) {
+    final y = _touchHeight(at);
     setState(() {
       selectionChapter = chapterIndex;
       _selectionAnchor = run;
       selection = VerseSelection.ofRun(run);
+      _touchTop = _touchBottom = _touchLatest = y;
     });
   }
 
-  void selectExtend(int chapterIndex, RunView run) {
+  void selectExtend(int chapterIndex, RunView run, [Offset? at]) {
     final anchor = _selectionAnchor;
     if (anchor == null || chapterIndex != selectionChapter) return;
-    setState(() => selection = VerseSelection.between(anchor, run));
+    final y = _touchHeight(at);
+    setState(() {
+      selection = VerseSelection.between(anchor, run);
+      if (y != null) {
+        final top = _touchTop, bottom = _touchBottom;
+        _touchTop = top == null || y < top ? y : top;
+        _touchBottom = bottom == null || y > bottom ? y : bottom;
+        _touchLatest = y;
+      }
+    });
   }
 
   void clearSelection() {
@@ -53,7 +80,28 @@ mixin ReaderSelection<T extends StatefulWidget> on State<T> {
       selection = null;
       _selectionAnchor = null;
       selectionChapter = null;
+      _touchTop = _touchBottom = _touchLatest = null;
     });
+  }
+
+  /// The height of the selection bar's row of actions.
+  static const double selectionBarHeight = 48;
+
+  /// Whether the bar stands at the top of a text area [areaHeight]
+  /// high instead of its usual place at the bottom: when the selecting
+  /// touch reached into the band the bar covers there. The band is the
+  /// bar and one [lineHeight] — the touched line may reach that far
+  /// below the finger. A selection that reaches both bands leaves the
+  /// edge the finger is at.
+  bool selectionBarOnTop(double areaHeight, double lineHeight) {
+    final top = _touchTop, bottom = _touchBottom, latest = _touchLatest;
+    if (top == null || bottom == null || latest == null) return false;
+    final band = selectionBarHeight + lineHeight;
+    final bottomTaken = bottom > areaHeight - band;
+    if (!bottomTaken) return false;
+    final topTaken = top < band;
+    if (!topTaken) return true;
+    return latest > areaHeight / 2;
   }
 
   /// The last mark covering [run] in its chapter, if any. A note
@@ -181,8 +229,9 @@ mixin ReaderSelection<T extends StatefulWidget> on State<T> {
   }
 
   /// The floating bar of an active selection: its reference, dictionary
-  /// lookup, mark, and close.
-  Widget selectionBar(ThemeData theme) {
+  /// lookup, mark, and close. It stands at the bottom of the text, or
+  /// [onTop] when the selection is there ([selectionBarOnTop]).
+  Widget selectionBar(ThemeData theme, {bool onTop = false}) {
     final sel = selection!;
     final chapterIndex = selectionChapter!;
     return Material(
@@ -190,36 +239,40 @@ mixin ReaderSelection<T extends StatefulWidget> on State<T> {
       elevation: 6,
       color: theme.colorScheme.surfaceContainerHigh,
       child: SafeArea(
-        top: false,
-        child: Row(
-          children: [
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                selectionLabel(chapterIndex, sel),
-                key: const Key('selection-label'),
-                style: theme.textTheme.titleSmall,
-                overflow: TextOverflow.ellipsis,
+        top: onTop,
+        bottom: !onTop,
+        child: SizedBox(
+          height: selectionBarHeight,
+          child: Row(
+            children: [
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  selectionLabel(chapterIndex, sel),
+                  key: const Key('selection-label'),
+                  style: theme.textTheme.titleSmall,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
-            ),
-            IconButton(
-              key: const Key('selection-dictionary'),
-              tooltip: context.l10n.dictionaryTitle,
-              icon: const Icon(Icons.translate_outlined, size: 20),
-              onPressed: sel.word == null ? null : selectionDictionary,
-            ),
-            IconButton(
-              key: const Key('selection-mark'),
-              tooltip: context.l10n.markSelection,
-              icon: const Icon(Icons.brush_outlined, size: 20),
-              onPressed: selectionMark,
-            ),
-            IconButton(
-              key: const Key('selection-close'),
-              icon: const Icon(Icons.close, size: 20),
-              onPressed: clearSelection,
-            ),
-          ],
+              IconButton(
+                key: const Key('selection-dictionary'),
+                tooltip: context.l10n.dictionaryTitle,
+                icon: const Icon(Icons.translate_outlined, size: 20),
+                onPressed: sel.word == null ? null : selectionDictionary,
+              ),
+              IconButton(
+                key: const Key('selection-mark'),
+                tooltip: context.l10n.markSelection,
+                icon: const Icon(Icons.brush_outlined, size: 20),
+                onPressed: selectionMark,
+              ),
+              IconButton(
+                key: const Key('selection-close'),
+                icon: const Icon(Icons.close, size: 20),
+                onPressed: clearSelection,
+              ),
+            ],
+          ),
         ),
       ),
     );

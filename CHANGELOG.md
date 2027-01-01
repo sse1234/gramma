@@ -19,6 +19,9 @@ are the app's `pubspec.yaml` version, tags are `v<version>`.
   no longer returns to its beginning when the status bar is tapped —
   which on an iPad a tap on the tools button counted as (ADR 0008,
   amended).
+- The bar of a selection no longer lies over the selected words: a
+  selection on the last lines of a view moves the bar to the top
+  (ADR 0023, amended).
 
 ## [1.1.8] - 2026-11-14
 

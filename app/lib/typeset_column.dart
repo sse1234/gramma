@@ -69,8 +69,10 @@ class TypesetColumn extends StatelessWidget {
   final VoidCallback? onPlainTap;
 
   /// Selection gestures (ADR 0023), with the chapter index of the row.
-  final void Function(int chapter, RunView run)? onSelectStart;
-  final void Function(int chapter, RunView run)? onSelectExtend;
+  /// A long press on a word and its drag, with the touch's global
+  /// position: the selection bar keeps clear of it (ADR 0023).
+  final void Function(int chapter, RunView run, Offset at)? onSelectStart;
+  final void Function(int chapter, RunView run, Offset at)? onSelectExtend;
   final VoidCallback? onSelectEnd;
 
   /// A tap resolved to a word run (marks open their note popup).
@@ -97,11 +99,15 @@ class TypesetColumn extends StatelessWidget {
     return rows.whereType<TextRow>().where((r) => r.row == index).firstOrNull;
   }
 
-  void _selectAt(Offset position, void Function(int, RunView) callback) {
+  void _selectAt(
+    Offset position,
+    Offset global,
+    void Function(int, RunView, Offset) callback,
+  ) {
     final hit = _rowAt(position.dy);
     final run = hit == null ? null : runInLine(hit.line, scale, position.dx);
     if (hit != null && run != null && !run.verseNumber && !run.noteMarker) {
-      callback(hit.chapter, run);
+      callback(hit.chapter, run, global);
     }
   }
 
@@ -179,10 +185,18 @@ class TypesetColumn extends StatelessWidget {
         },
         onLongPressStart: onSelectStart == null
             ? null
-            : (details) => _selectAt(details.localPosition, onSelectStart!),
+            : (details) => _selectAt(
+                details.localPosition,
+                details.globalPosition,
+                onSelectStart!,
+              ),
         onLongPressMoveUpdate: onSelectExtend == null
             ? null
-            : (details) => _selectAt(details.localPosition, onSelectExtend!),
+            : (details) => _selectAt(
+                details.localPosition,
+                details.globalPosition,
+                onSelectExtend!,
+              ),
         onLongPressEnd: onSelectEnd == null ? null : (_) => onSelectEnd!(),
         child: CustomPaint(
           size: Size.fromHeight(rowCount * lineHeight),

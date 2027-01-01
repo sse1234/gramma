@@ -78,3 +78,19 @@ of weight.
   to whole-verse at worst.
 - Selection edges snap to painted runs; a hyphen-split word selected
   by its first fragment anchors at that fragment's true offset.
+
+## Amendment (2027-01-01): the selection bar keeps clear of the selection
+
+The bar floats over the text instead of taking room from it — laying it
+out would change the column height in the middle of the gesture and
+move the text under the finger. At the bottom of the view it therefore
+lay over the last lines, and a selection made there, or dragged down to
+there, disappeared under its own bar, highlight included.
+
+The bar now stands at the top of the view whenever the selecting touch
+has reached into the band the bar covers at the bottom: the bar's
+height and one line, since the touched line may reach that far below
+the finger. The touch is the measure because the selected words lie
+between the points it has been at. A selection that reaches both the
+top and the bottom band cannot be kept free; the bar then leaves the
+edge the finger is at. Everywhere else the bar stays where it was.

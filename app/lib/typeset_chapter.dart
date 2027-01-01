@@ -44,8 +44,10 @@ class TypesetChapter extends StatelessWidget {
   /// Selection gestures (ADR 0023): a steady long press anchors on the
   /// word under the finger; dragging in the same touch cycle extends;
   /// release finalizes. The pane owns the selection state.
-  final ValueChanged<RunView>? onSelectStart;
-  final ValueChanged<RunView>? onSelectExtend;
+  /// A long press on a word and its drag, with the touch's global
+  /// position: the selection bar keeps clear of it (ADR 0023).
+  final void Function(RunView run, Offset at)? onSelectStart;
+  final void Function(RunView run, Offset at)? onSelectExtend;
   final VoidCallback? onSelectEnd;
 
   /// A tap that resolved to a word run (marks open their note popup);
@@ -130,7 +132,7 @@ class TypesetChapter extends StatelessWidget {
                       details.localPosition,
                     );
                     if (run != null && !run.verseNumber && !run.noteMarker) {
-                      onSelectStart!(run);
+                      onSelectStart!(run, details.globalPosition);
                     }
                   },
             onLongPressMoveUpdate: onSelectExtend == null
@@ -143,7 +145,7 @@ class TypesetChapter extends StatelessWidget {
                       details.localPosition,
                     );
                     if (run != null && !run.verseNumber && !run.noteMarker) {
-                      onSelectExtend!(run);
+                      onSelectExtend!(run, details.globalPosition);
                     }
                   },
             onLongPressEnd: onSelectEnd == null ? null : (_) => onSelectEnd!(),

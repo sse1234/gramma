@@ -1176,6 +1176,75 @@ void main() {
     semantics.dispose();
   });
 
+  /// Long-presses along the height [y] — and a line or two above it,
+  /// where that one is a heading or blank — until a word takes the
+  /// selection; returns where that was.
+  Future<Offset> selectWordAtHeight(WidgetTester tester, double y) async {
+    final pane = tester.getRect(find.byType(ReaderPane));
+    for (final height in [y, y - 24, y - 48]) {
+      for (var x = pane.left + 40; x < pane.right - 20; x += 23) {
+        await tester.longPressAt(Offset(x, height));
+        await tester.pumpAndSettle();
+        if (_found(find.byKey(const Key('selection-bar')))) {
+          return Offset(x, height);
+        }
+      }
+    }
+    fail('no word near y=$y');
+  }
+
+  for (final (name, size) in [
+    ('single column', const Size(700, 800)),
+    ('columns', const Size(1400, 800)),
+  ]) {
+    testWidgets('the selection bar keeps clear of the selection: $name', (
+      tester,
+    ) async {
+      _freshUserStore();
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(GrammaApp(settings: SettingsController(prefs)));
+      await _settleLayouts(tester);
+      final pane = tester.getRect(find.byType(ReaderPane));
+      Rect bar() => tester.getRect(find.byKey(const Key('selection-bar')));
+
+      // A word in the middle of the text: the bar is at the bottom.
+      await selectWordAtHeight(tester, pane.center.dy);
+      expect(bar().bottom, pane.bottom);
+      await tester.tap(find.byKey(const Key('selection-close')));
+      await tester.pumpAndSettle();
+
+      // A word on the last lines, where the bar would lie over it.
+      final low = await selectWordAtHeight(tester, pane.bottom - 30);
+      expect(
+        bar().contains(low),
+        isFalse,
+        reason: 'the bar must not cover the selected word',
+      );
+      expect(bar().bottom, lessThan(low.dy));
+      await tester.tap(find.byKey(const Key('selection-close')));
+      await tester.pumpAndSettle();
+
+      // A selection dragged from two lines higher — clear of the bar —
+      // down to that word.
+      final gesture = await tester.startGesture(low - const Offset(0, 48));
+      await tester.pump(const Duration(milliseconds: 700));
+      expect(bar().bottom, pane.bottom);
+      await gesture.moveTo(low);
+      await tester.pump();
+      expect(
+        bar().bottom,
+        lessThan(low.dy),
+        reason: 'the bar leaves the edge the selection is dragged to',
+      );
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(bar().bottom, lessThan(low.dy));
+    });
+  }
+
   testWidgets('long-pressing a word opens the dictionary and searches it', (
     tester,
   ) async {
